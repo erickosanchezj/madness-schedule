@@ -36,6 +36,16 @@ function handleInteraction(e){
     case 'send-totalpass-daily': {
       const classInfo = state.classes.find(c=>c.id===classId) || state.myBookings.find(b=>b.classId===classId);
       const className = classInfo?.name || classInfo?.className || '';
+      const start = classInfo?.startAt
+        ? asDate(classInfo.startAt)
+        : (classInfo?.classDate ? new Date(`${classInfo.classDate}T${classInfo.time || '00:00'}:00Z`) : null);
+      let classLabel = className;
+      if (start && !Number.isNaN(start.getTime())) {
+        // Match the history screen's Mexico City time, including UTC date rollover.
+        const weekday = start.toLocaleDateString('es-MX', { timeZone: MX_TZ, weekday: 'short' }).replace(/\.$/, '');
+        const day = start.toLocaleDateString('es-MX', { timeZone: MX_TZ, day: 'numeric' });
+        classLabel = `${className} ${timeFmt.format(start)} - ${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${day}`.trim();
+      }
 
       showModal({
         title: '¿Abrir WhatsApp?',
@@ -46,8 +56,8 @@ function handleInteraction(e){
             text: 'Abrir WhatsApp',
             primary: true,
             callback: () => {
-              const baseMsg = 'Hola! Aqui te mando mi codigo de TotalPass: ';
-              const txt = className ? `${baseMsg} (${className})` : baseMsg;
+              const classContext = classLabel ? ` para la clase de ${classLabel}` : '';
+              const txt = `¡Hola! Te comparto mi token de TotalPass${classContext}.\n\nToken: `;
               const message = encodeURIComponent(txt);
 
               // Deep link a la app nativa
