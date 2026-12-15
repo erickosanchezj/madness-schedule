@@ -67,11 +67,11 @@ body[data-app='member'] #toast { bottom: calc(var(--nav-height) + var(--safe-bot
 /* Backgrounds. Default "texture" = texture + green light + pink arcs (rules above). */
 .feedback-story-content.reel-bg-arcs, .feedback-story-content.reel-bg-plain { background: var(--color-paper); }
 .reel-bg-arcs::before, .reel-bg-plain::before, .reel-bg-plain::after, .reel-photo::after { display: none; }
-.reel-bg-trx { background-image: url('../images/trx.png'); }
-.reel-bg-yoga { background-image: url('../images/yoga.png'); }
-.reel-bg-hiit { background-image: url('../images/HIIT.png'); }
-.reel-bg-functional { background-image: url('../images/functional.png'); }
-.reel-bg-capoeira { background-image: url('../images/capoeira.png'); }
+.reel-bg-trx { background-image: url('../images/trx.webp'); }
+.reel-bg-yoga { background-image: url('../images/yoga.webp'); }
+.reel-bg-hiit { background-image: url('../images/HIIT.webp'); }
+.reel-bg-functional { background-image: url('../images/functional.webp'); }
+.reel-bg-capoeira { background-image: url('../images/capoeira.webp'); }
 /* Class photos get a dark veil so the text stays readable. */
 .reel-photo::before { background: linear-gradient(to bottom, rgb(17 16 21 / 25%), rgb(17 16 21 / 60%) 50%, rgb(17 16 21 / 94%)); opacity: 1; }
 @media (max-height: 650px) {

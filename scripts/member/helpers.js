@@ -90,11 +90,11 @@ function getCountdownClass(ymd, hhmm, defaultClass='text-orange-300'){
 const coverHelper = {
   byName(name=''){
     const n=name.toLowerCase();
-    if (n.includes('trx')) return 'images/trx.png';
-    if (n.includes('yoga')) return 'images/yoga.png';
-    if (n.includes('hiit')) return 'images/HIIT.png';
-    if (n.includes('capoeira')) return 'images/capoeira.png';
-    if (n.includes('funcional')||n.includes('functional')) return 'images/functional.png';
+    if (n.includes('trx')) return 'images/trx.webp';
+    if (n.includes('yoga')) return 'images/yoga.webp';
+    if (n.includes('hiit')) return 'images/HIIT.webp';
+    if (n.includes('capoeira')) return 'images/capoeira.webp';
+    if (n.includes('funcional')||n.includes('functional')) return 'images/functional.webp';
     return null;
   },
   forClassName(name){
