@@ -80,9 +80,14 @@ Object.assign(AdminPanel, {
   },
 
   // Resets the row selector back to placeholder and disables Aplicar again.
+  // Moves focus back to the selector first when Aplicar is active so disabling it does not drop keyboard focus.
   resetSubscriptionControl(selectEl, applyBtn){
-    if (selectEl) selectEl.value = '';
-    const btn = applyBtn || selectEl?.closest?.('[data-subscription-group]')?.querySelector?.('[data-subscription-apply]');
+    const sel = selectEl || applyBtn?.closest?.('[data-subscription-group]')?.querySelector?.('[data-subscription-select]');
+    const btn = applyBtn || sel?.closest?.('[data-subscription-group]')?.querySelector?.('[data-subscription-apply]');
+    if (sel) sel.value = '';
+    if (btn && typeof document !== 'undefined' && document.activeElement === btn && sel?.isConnected !== false) {
+      sel?.focus?.();
+    }
     if (btn) btn.disabled = true;
   },
 

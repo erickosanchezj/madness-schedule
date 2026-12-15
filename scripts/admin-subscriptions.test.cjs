@@ -85,6 +85,7 @@ function loadAdminSubscriptionsContext() {
 
   return {
     AdminPanel: sandbox.AdminPanel,
+    document: sandbox.document,
     reportsHtml: subscriptionPlaceholder.outerHTML,
     tbody,
     updates,
@@ -209,4 +210,67 @@ test('onSubscriptionTypeChange only toggles Aplicar; applySubscriptionType confi
   assert.deepEqual(JSON.parse(JSON.stringify(updates)), [{ collection: 'users', id: 'u1', payload: { subscriptionType: 'dropin' } }]);
   assert.equal(selectEl.value, '');
   assert.equal(applyBtn.disabled, true);
+});
+
+test('resetSubscriptionControl returns focus to selector before disabling Aplicar only when Aplicar is focused', async () => {
+  const { AdminPanel, document, setConfirmResult } = loadAdminSubscriptionsContext();
+  AdminPanel.state.subscriptionUsers = [
+    { id: 'u1', displayName: 'Ana López', email: 'ana@example.com', subscriptionType: 'monthly' },
+  ];
+
+  const events = [];
+  const applyBtn = {
+    _disabled: true,
+    get disabled() { return this._disabled; },
+    set disabled(v) {
+      this._disabled = v;
+      events.push(`disabled:${v}`);
+    },
+  };
+  const selectEl = {
+    value: 'totalpass',
+    isConnected: true,
+    focus() {
+      events.push('focus:select');
+      document.activeElement = selectEl;
+    },
+  };
+  const group = {
+    querySelector(sel) {
+      if (sel === '[data-subscription-apply]') return applyBtn;
+      if (sel === '[data-subscription-select]') return selectEl;
+      return null;
+    },
+  };
+  selectEl.closest = () => group;
+  applyBtn.closest = () => group;
+
+  // Enable Aplicar, simulate focus restored to Aplicar on cancel, and verify focus moves before disabling.
+  AdminPanel.onSubscriptionTypeChange(selectEl);
+  events.length = 0;
+  document.activeElement = applyBtn;
+  setConfirmResult(false);
+  await AdminPanel.applySubscriptionType('u1', applyBtn);
+  assert.deepEqual(events, ['focus:select', 'disabled:true']);
+  assert.equal(document.activeElement, selectEl);
+  assert.equal(selectEl.value, '');
+  assert.equal(applyBtn.disabled, true);
+
+  // When focus is elsewhere, resetting must not steal focus.
+  events.length = 0;
+  const otherEl = { id: 'other' };
+  document.activeElement = otherEl;
+  selectEl.value = 'dropin';
+  applyBtn._disabled = false;
+  AdminPanel.resetSubscriptionControl(selectEl, applyBtn);
+  assert.deepEqual(events, ['disabled:true']);
+  assert.equal(document.activeElement, otherEl);
+
+  // When the selector is disconnected (e.g. row already re-rendered), do not focus it.
+  events.length = 0;
+  selectEl.isConnected = false;
+  document.activeElement = applyBtn;
+  applyBtn._disabled = false;
+  AdminPanel.resetSubscriptionControl(selectEl, applyBtn);
+  assert.deepEqual(events, ['disabled:true']);
 });

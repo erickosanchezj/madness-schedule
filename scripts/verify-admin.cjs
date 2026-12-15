@@ -62,6 +62,7 @@ if(!before){
   const disabledAfterChange=applyBtn.disabled;
   const dialogAfterChange=!!document.querySelector('dialog[open]');
   const callsAfterChange=window.__calls.length;
+  applyBtn.focus();
   applyBtn.click();
   await new Promise(r=>setTimeout(r,20));
   const dialogAfterApply=!!document.querySelector('dialog[open]');
@@ -69,16 +70,17 @@ if(!before){
   cancelBtn?.click();
   await new Promise(r=>setTimeout(r,20));
   const resetValue=select.value;const disabledAfterCancel=applyBtn.disabled;
+  const focusReturnedToSelect=document.activeElement===select;
   window.confirm=origConfirm;
   return {
    roleTable:table?.getAttribute('role')==='table',caption,colHeaderCount:colHeaders.length,
    hasRowHeader:!!rowHeader,cellCount:cells.length,label,disabledBefore,disabledAfterChange,
    dialogAfterChange,nativeConfirmCalled,noWriteOnChange:callsAfterChange===callsBefore,
-   dialogAfterApply,resetValue,disabledAfterCancel,
+   dialogAfterApply,resetValue,disabledAfterCancel,focusReturnedToSelect,
    allButtonsTypedAndLabeled:rowBtns.every(b=>b.type==='button'&&(b.getAttribute('aria-label')||'').includes('Mi perfil'))
   };
  });
- if(!subA11y.roleTable||!subA11y.caption||subA11y.colHeaderCount!==6||!subA11y.hasRowHeader||subA11y.cellCount!==5||!subA11y.label.includes('Mi perfil')||!subA11y.disabledBefore||subA11y.disabledAfterChange||subA11y.dialogAfterChange||subA11y.nativeConfirmCalled||!subA11y.noWriteOnChange||!subA11y.dialogAfterApply||subA11y.resetValue!==''||!subA11y.disabledAfterCancel||!subA11y.allButtonsTypedAndLabeled)throw Error('Subscription table a11y check failed: '+JSON.stringify(subA11y));
+ if(!subA11y.roleTable||!subA11y.caption||subA11y.colHeaderCount!==6||!subA11y.hasRowHeader||subA11y.cellCount!==5||!subA11y.label.includes('Mi perfil')||!subA11y.disabledBefore||subA11y.disabledAfterChange||subA11y.dialogAfterChange||subA11y.nativeConfirmCalled||!subA11y.noWriteOnChange||!subA11y.dialogAfterApply||subA11y.resetValue!==''||!subA11y.disabledAfterCancel||!subA11y.focusReturnedToSelect||!subA11y.allButtonsTypedAndLabeled)throw Error('Subscription table a11y check failed: '+JSON.stringify(subA11y));
  console.log('Subscription table a11y & interaction check passed',JSON.stringify(subA11y));
  if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error('Subscription table overflow');
  console.log('Populated subscription table at 320px: no page overflow');
