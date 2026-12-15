@@ -107,11 +107,12 @@ input:not([type='checkbox']):not([type='radio']), select, textarea { border: 1px
   .class-block .class-meta { flex-direction: row; align-items: baseline; flex-wrap: wrap; width: 100%; }
   .class-block .class-meta strong { margin-right: auto; }
 }
+#subscription-section-body [data-subscription-apply]:disabled { background-color: var(--color-paper-3) !important; color: var(--color-muted) !important; border: 1px solid var(--color-rule); }
 @media (max-width: 640px) {
   #subscription-section-body table, #subscription-section-body tbody { display: block; width: 100%; }
   #subscription-section-body thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
   #subscription-section-body tr { display: block; border-bottom: 1px solid var(--color-rule); padding-block: var(--space-sm); }
-  #subscription-section-body td { display: block; padding: var(--space-xs); overflow-wrap: anywhere; }
+  #subscription-section-body th[scope="row"], #subscription-section-body td { display: block; padding: var(--space-xs); overflow-wrap: anywhere; }
   #subscription-section-body td::before { display: block; font-size: .75rem; color: var(--color-muted); margin-bottom: var(--space-2xs); }
   #subscription-section-body td:nth-child(2)::before { content: 'Tipo de suscripción'; }
   #subscription-section-body td:nth-child(3)::before { content: 'Estado TotalPass'; }

@@ -45,6 +45,43 @@ for(const width of [390,768,1280]){await page.setViewport({width,height:900});aw
 if(!before){
  let snapshot=(await page.content()).replace(/<script[\s\S]*?<\/script>/g,'').replaceAll('./styles/','/styles/').replaceAll('src="images/','src="/images/').replaceAll('src="./images/','src="/images/').replace(/<link[^>]+fonts\.googleapis[^>]+>/g,'');fs.writeFileSync(root+'/.hallmark/render/admin.html',snapshot);
  await page.setViewport({width:320,height:844});await page.evaluate(()=>{__admin.state.subscriptionUsers=[{id:'fixture-user',displayName:'Mi perfil',email:'member@example.com',subscriptionType:'monthly',subscriptionStatus:'unpaid',totalPass:true,totalPassVerified:false}];__admin.renderSubscriptionUsers();});
+ const subA11y=await page.evaluate(async()=>{
+  const table=document.querySelector('#subscription-section-body table');
+  const caption=table?.querySelector('caption')?.textContent?.trim();
+  const colHeaders=[...table.querySelectorAll('thead th[scope="col"][role="columnheader"]')];
+  const rowHeader=table.querySelector('tbody th[scope="row"][role="rowheader"]');
+  const cells=[...table.querySelectorAll('tbody td[role="cell"]')];
+  const select=table.querySelector('select[data-subscription-select="fixture-user"]');
+  const label=select?.id ? table.querySelector(`label[for="${select.id}"]`)?.textContent?.trim() : '';
+  const applyBtn=table.querySelector('button[data-subscription-apply="fixture-user"]');
+  const rowBtns=[...table.querySelectorAll('tbody td button')];
+  const callsBefore=window.__calls.length;
+  let nativeConfirmCalled=false;const origConfirm=window.confirm;window.confirm=()=>{nativeConfirmCalled=true;return false;};
+  const disabledBefore=applyBtn.disabled;
+  select.value='totalpass';select.dispatchEvent(new Event('change',{bubbles:true}));
+  const disabledAfterChange=applyBtn.disabled;
+  const dialogAfterChange=!!document.querySelector('dialog[open]');
+  const callsAfterChange=window.__calls.length;
+  applyBtn.focus();
+  applyBtn.click();
+  await new Promise(r=>setTimeout(r,20));
+  const dialogAfterApply=!!document.querySelector('dialog[open]');
+  const cancelBtn=document.querySelector('dialog[open] button[type="button"]');
+  cancelBtn?.click();
+  await new Promise(r=>setTimeout(r,20));
+  const resetValue=select.value;const disabledAfterCancel=applyBtn.disabled;
+  const focusReturnedToSelect=document.activeElement===select;
+  window.confirm=origConfirm;
+  return {
+   roleTable:table?.getAttribute('role')==='table',caption,colHeaderCount:colHeaders.length,
+   hasRowHeader:!!rowHeader,cellCount:cells.length,label,disabledBefore,disabledAfterChange,
+   dialogAfterChange,nativeConfirmCalled,noWriteOnChange:callsAfterChange===callsBefore,
+   dialogAfterApply,resetValue,disabledAfterCancel,focusReturnedToSelect,
+   allButtonsTypedAndLabeled:rowBtns.every(b=>b.type==='button'&&(b.getAttribute('aria-label')||'').includes('Mi perfil'))
+  };
+ });
+ if(!subA11y.roleTable||!subA11y.caption||subA11y.colHeaderCount!==6||!subA11y.hasRowHeader||subA11y.cellCount!==5||!subA11y.label.includes('Mi perfil')||!subA11y.disabledBefore||subA11y.disabledAfterChange||subA11y.dialogAfterChange||subA11y.nativeConfirmCalled||!subA11y.noWriteOnChange||!subA11y.dialogAfterApply||subA11y.resetValue!==''||!subA11y.disabledAfterCancel||!subA11y.focusReturnedToSelect||!subA11y.allButtonsTypedAndLabeled)throw Error('Subscription table a11y check failed: '+JSON.stringify(subA11y));
+ console.log('Subscription table a11y & interaction check passed',JSON.stringify(subA11y));
  if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error('Subscription table overflow');
  console.log('Populated subscription table at 320px: no page overflow');
  await page.screenshot({path:prefix+'-subscriptions-320.png',fullPage:true});
