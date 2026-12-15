@@ -38,9 +38,9 @@ function getProfileScreenHTML(){
           <label for="totalpass-toggle" class="profile-setting">
             <span>Uso TotalPass<small>Te recordamos enviar tu token</small></span>
             <span class="relative inline-flex items-center">
-              <input type="checkbox" id="totalpass-toggle" class="sr-only peer" ${state.isTotalPass ? 'checked' : ''}>
-              <span class="block w-11 h-6 rounded-full bg-zinc-700 transition-colors peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-500 peer-checked:bg-indigo-600"></span>
-              <span class="absolute left-1 top-1 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-5"></span>
+              <input type="checkbox" role="switch" id="totalpass-toggle" class="sr-only peer" ${state.isTotalPass ? 'checked' : ''}>
+              <span class="member-switch-track" aria-hidden="true"></span>
+              <span class="member-switch-thumb" aria-hidden="true"></span>
             </span>
           </label>
           <button type="button" data-action="logout" class="profile-setting profile-logout"><span>Cerrar sesión</span><i data-lucide="log-out" aria-hidden="true"></i></button>

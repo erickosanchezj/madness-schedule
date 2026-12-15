@@ -16,7 +16,7 @@ function showModal({success, title, message, buttons}){
       <div class="w-16 h-16 ${success?'bg-orange-500/20 text-orange-400':'bg-rose-500/20 text-rose-400'} rounded-full flex items-center justify-center mx-auto">
         <i data-lucide="${success?'check':'trash-2'}" class="w-10 h-10"></i>
       </div>
-      <h2 class="text-2xl font-bold">${safeTitle}</h2>
+      <h2 id="generic-modal-title" class="text-2xl font-bold">${safeTitle}</h2>
       ${safeMessage ? `<p class="text-zinc-400">${safeMessage}</p>` : ''}
       <button id="modal-close-btn" class="w-full bg-indigo-600 text-white font-bold py-3 rounded-lg mt-4">Entendido</button>`;
     document.getElementById('modal-close-btn').onclick = hideModal;
@@ -32,7 +32,7 @@ function showModal({success, title, message, buttons}){
       <div class="w-16 h-16 bg-blue-500/20 text-blue-400 rounded-full flex items-center justify-center mx-auto">
         <i data-lucide="message-circle" class="w-10 h-10"></i>
       </div>
-      <h2 class="text-2xl font-bold">${safeTitle}</h2>
+      <h2 id="generic-modal-title" class="text-2xl font-bold">${safeTitle}</h2>
       ${safeMessage ? `<p class="text-zinc-400">${safeMessage}</p>` : ''}
       <div class="flex gap-3 mt-4">${buttonsHTML}</div>`;
 
