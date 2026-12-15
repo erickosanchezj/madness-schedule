@@ -196,16 +196,46 @@ async function processWaitlistNotification(entry) {
 
 exports.processWaitlistNotification = processWaitlistNotification;
 
+async function deleteReminderTasks(target, taskNames) {
+  if (!Array.isArray(taskNames)) return;
+  // Admin SDK deletion takes an ID, including for older records storing a full task name.
+  const taskIds = taskNames
+    .filter(name => typeof name === 'string')
+    .map(name => name.trim().split('/').pop())
+    .filter(Boolean);
+  if (!taskIds.length) return;
+
+  try {
+    const queue = getFunctions().taskQueue(target);
+    await Promise.all(taskIds.map(async id => {
+      try {
+        await queue.delete(id);
+      } catch (err) {
+        console.error('onBookingDelete: failed to delete reminder task', target, id, err);
+      }
+    }));
+  } catch (err) {
+    console.error('onBookingDelete: reminder cleanup failed', target, err);
+  }
+}
+
 exports.onBookingDelete = onDocumentDeleted(
   { region: 'us-central1', document: 'bookings/{bookingId}' },
   async (event) => {
     const booking = event.data?.data();
-    const classId = booking?.classId;
-    if (!classId) return;
+    if (!booking) return;
 
-    // Use the shared helper so this path applies the same blacklist and active-window checks.
-    const entry = await findNextEligibleEntry(classId);
-    if (entry) await processWaitlistNotification(entry);
+    // Do cleanup after the booking is deleted, alongside the waitlist notification.
+    const cleanup = Promise.all([
+      deleteReminderTasks('locations/us-central1/functions/sendBookingReminder', booking.reminderTaskNames),
+      deleteReminderTasks('locations/us-central1/functions/sendTotalPassReminder', booking.totalPassTaskNames),
+    ]);
+    try {
+      const entry = await findNextEligibleEntry(booking.classId);
+      if (entry) await processWaitlistNotification(entry);
+    } finally {
+      await cleanup;
+    }
   }
 );
 

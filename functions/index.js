@@ -5,7 +5,6 @@
 const admin = require("firebase-admin");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
-const { getFunctions } = require("firebase-admin/functions");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -19,10 +18,6 @@ const ADMIN_PANEL_ORIGINS = ["https://madness.chinito.cc"];
 const ADMIN_ORIGIN_SET = new Set(ADMIN_PANEL_ORIGINS);
 
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
-const REMINDER_FUNCTION_FQFN =
-  "projects/madnessscheds/locations/us-central1/functions/sendBookingReminder";
-const TOTALPASS_FUNCTION_FQFN =
-  "projects/madnessscheds/locations/us-central1/functions/sendTotalPassReminder";
 // Grace window ends at start of the 11th; we add 10 full days from the reset moment.
 const TEN_DAY_MS = 10 * 24 * 60 * 60 * 1000;
 
@@ -87,34 +82,14 @@ exports.cancelBooking = onCall({ region: "us-central1" }, async (request) => {
     return null;
   };
 
-  let becameBlacklisted = false;
-  let recordedLateStrike = false;
-  let resultingLateCount = 0;
-  let reminderTaskNames = [];
-  let totalPassTaskNames = [];
-
-  await db.runTransaction(async (tx) => {
-    const [bookingSnap, classSnap, userSnap] = await Promise.all([
-      tx.get(bookingRef),
-      tx.get(classRef),
-      tx.get(userRef),
-    ]);
+  return db.runTransaction(async (tx) => {
+    const [classSnap, bookingSnap, userSnap] = await tx.getAll(classRef, bookingRef, userRef);
 
     if (!bookingSnap.exists) {
       throw new HttpsError("failed-precondition", "No tienes reserva para esta clase.");
     }
 
     const bookingData = bookingSnap.data() || {};
-    reminderTaskNames = Array.isArray(bookingData.reminderTaskNames)
-      ? bookingData.reminderTaskNames.filter(
-          (name) => typeof name === "string" && name.trim() !== ""
-        )
-      : [];
-    totalPassTaskNames = Array.isArray(bookingData.totalPassTaskNames)
-      ? bookingData.totalPassTaskNames.filter(
-          (name) => typeof name === "string" && name.trim() !== ""
-        )
-      : [];
     const classData = classSnap.exists ? classSnap.data() || {} : {};
     const startDate = resolveStartDate(bookingData, classData);
     const serverNow = admin.firestore.Timestamp.now().toDate();
@@ -133,53 +108,30 @@ exports.cancelBooking = onCall({ region: "us-central1" }, async (request) => {
 
     const userData = userSnap.exists ? userSnap.data() || {} : {};
     const baseLate = Number(userData.lateCancellations || 0);
+    const resultingLateCount = lateCancellation ? Math.min(baseLate + 1, 3) : baseLate;
+    const becameBlacklisted = lateCancellation && resultingLateCount >= 3 && userData.blacklisted !== true;
     const userUpdates = {
       lastCancelAt: admin.firestore.FieldValue.serverTimestamp(),
     };
 
     if (lateCancellation) {
-      recordedLateStrike = true;
-      const nextLate = Math.min(baseLate + 1, 3);
-      resultingLateCount = nextLate;
-      userUpdates.lateCancellations = nextLate;
-
-      if (nextLate >= 3 && userData.blacklisted !== true) {
-        userUpdates.blacklisted = true;
-        userUpdates.blacklistedAt = admin.firestore.FieldValue.serverTimestamp();
-        becameBlacklisted = true;
-      }
-    } else {
-      resultingLateCount = baseLate;
+      userUpdates.lateCancellations = resultingLateCount;
+    }
+    if (becameBlacklisted) {
+      userUpdates.blacklisted = true;
+      userUpdates.blacklistedAt = admin.firestore.FieldValue.serverTimestamp();
     }
 
     tx.delete(bookingRef);
     tx.set(userRef, userUpdates, { merge: true });
+
+    return {
+      success: true,
+      becameBlacklisted,
+      recordedLateStrike: lateCancellation,
+      resultingLateCount,
+    };
   });
-
-  // Both task groups are independent once the cancellation transaction commits.
-  await Promise.all([
-    { names: reminderTaskNames, target: REMINDER_FUNCTION_FQFN, label: 'reminder' },
-    { names: totalPassTaskNames, target: TOTALPASS_FUNCTION_FQFN, label: 'TotalPass' },
-  ].map(async ({ names, target, label }) => {
-    if (!names.length) return;
-    try {
-      const queue = getFunctions().taskQueue(target);
-      await Promise.all(names.map((taskName) =>
-        queue.delete(taskName).catch((err) => {
-          console.error(`cancelBooking: failed to delete ${label} task`, taskName, err);
-        })
-      ));
-    } catch (err) {
-      console.error(`cancelBooking: ${label} cleanup failed`, err);
-    }
-  }));
-
-  return {
-    success: true,
-    becameBlacklisted,
-    recordedLateStrike,
-    resultingLateCount,
-  };
 });
 
 /**

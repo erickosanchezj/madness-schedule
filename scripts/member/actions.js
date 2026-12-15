@@ -62,10 +62,7 @@ const app = {
     }catch(err){ alert(`No se pudo reservar\n\n${err.message}`); }
   },
   cancelBooking: async (classId)=>{
-    const uid = state.currentUser.uid;
     if (!classId) return;
-
-    const userRef = db.collection('users').doc(uid);
 
     const isValidDate = (value) => value instanceof Date && !Number.isNaN(value.getTime());
     const resolveStartDate = (bookingData, classData) => {
@@ -92,12 +89,8 @@ const app = {
     const startValid = isValidDate(estimatedStart);
     const looksLate = startValid ? (estimatedStart.getTime() - Date.now()) <= TWO_HOURS_MS : true;
 
-    let currentLateCount = 0;
-    try{
-      const userSnap = await userRef.get();
-      if (userSnap.exists) currentLateCount = Number(userSnap.data()?.lateCancellations || 0);
-    }catch(err){ console.warn('No se pudo leer lateCancellations:', err); }
-
+    // Use the profile already in state for the warning. The callable applies the actual strike.
+    const { strikeCount: currentLateCount } = getStrikeInfo();
     const upcomingStrike = Math.min(currentLateCount + 1, 3);
     const confirmMessage = looksLate
       ? `Cancelar a menos de 2 horas suma un strike (${upcomingStrike}/3). Si llegas a 3 tu cuenta será bloqueada temporalmente. ¿Deseas continuar?`

@@ -3,6 +3,39 @@
 // One listener handles every button rendered by the screens.
 // RELEVANT FILES: scripts/member/actions.js, scripts/member/main.js, scripts/member/screens/agenda.js
 
+const pendingBookingActions = new Map();
+const bookingButtonContents = new WeakMap();
+
+// Firestore snapshots can replace the buttons while a callable is still running.
+function syncBookingActionButtons(){
+  for (const button of mainContent.querySelectorAll('button[data-action="confirm-booking"], button[data-action="cancel-booking"]')) {
+    const label = pendingBookingActions.get(button.dataset.classId);
+    if (label && !bookingButtonContents.has(button)) {
+      bookingButtonContents.set(button, [...button.childNodes]);
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      button.textContent = label;
+    } else if (!label && bookingButtonContents.has(button)) {
+      button.replaceChildren(...bookingButtonContents.get(button));
+      bookingButtonContents.delete(button);
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+  }
+}
+
+async function runBookingAction(classId, label, action){
+  if (pendingBookingActions.has(classId)) return;
+  pendingBookingActions.set(classId, label);
+  syncBookingActionButtons();
+  try {
+    await action(classId);
+  } finally {
+    pendingBookingActions.delete(classId);
+    syncBookingActionButtons();
+  }
+}
+
 function handleInteraction(e){
   const target = e.target.closest('[data-action]');
   if (!target) return;
@@ -14,8 +47,8 @@ function handleInteraction(e){
     case 'set-filter': app.setScheduleFilter(filter); break;
     case 'edit-name': app.editUserName(e); break;
     case 'logout': app.logout(); break;
-    case 'confirm-booking': target.disabled=true; app.confirmBooking(classId).finally(()=>target.disabled=false); break;
-    case 'cancel-booking': target.disabled=true; app.cancelBooking(classId).finally(()=>target.disabled=false); break;
+    case 'confirm-booking': void runBookingAction(classId, 'Reservando…', app.confirmBooking); break;
+    case 'cancel-booking': void runBookingAction(classId, 'Cancelando…', app.cancelBooking); break;
     case 'join-waitlist': target.disabled=true; app.joinWaitlist(classId).finally(()=>target.disabled=false); break;
     case 'leave-waitlist': target.disabled=true; app.leaveWaitlist(classId).finally(()=>target.disabled=false); break;
     case 'held-spot': showToast('Reservado para lista de espera. Intenta en unos minutos.', 'info', { duration: 5000 }); break;

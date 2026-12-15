@@ -20,6 +20,7 @@ function render(){
   mainContent.querySelector('.class-detail-feedback')?.append(toastEl);
   updateNavButtons();
   lucide.createIcons();
+  syncBookingActionButtons();
 
   const btn = document.getElementById('enablePush');
   if (btn){

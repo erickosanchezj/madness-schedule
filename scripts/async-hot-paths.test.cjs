@@ -134,40 +134,40 @@ test('weekly generation overlaps unique UTC date reads and keeps duplicate/idemp
   assert.deepEqual(order, ['commit', 'summary']);
 });
 
-test('cancellation cleans both task groups concurrently only after transaction commit', async () => {
-  const deleted = [], gate = deferred();
-  let committed = false;
-  const booking = { reminderTaskNames: ['regular'], totalPassTaskNames: ['totalpass'] };
+test('booking deletion cleans stored reminders alongside the waitlist lookup', async () => {
+  const deleted = [], cleanup = deferred(), waitlist = deferred();
+  let lookedUpWaitlist = false;
+  let finished = false;
+  const query = {
+    where: () => query, orderBy: () => query, limit: () => query,
+    get: () => { lookedUpWaitlist = true; return waitlist.promise; },
+  };
   const db = {
-    collection: name => ({ doc: id => ({ name, id }) }),
-    runTransaction: async callback => {
-      await callback({
-        get: async ref => ({ exists: true, data: () => ref.name === 'bookings' ? booking : {} }),
-        update() {}, delete() {}, set() {},
-      });
-      committed = true;
-    },
+    collection: name => { assert.equal(name, 'waitlists'); return query; },
   };
-  const firestore = Object.assign(() => db, {
-    FieldValue: { serverTimestamp: () => 'now', increment: n => n },
-    Timestamp: Object.assign(class {}, { now: () => ({ toDate: () => new Date() }) }),
-  });
-  const mocks = {
-    'firebase-admin': { initializeApp() {}, firestore },
-    'firebase-functions/v2/https': { onCall: (_opts, handler) => handler, HttpsError: Error },
-    'firebase-functions/v2/scheduler': { onSchedule: () => {} },
+  const { onBookingDelete } = load('functions/src/waitlistNotifications.js', {
+    'firebase-functions/v2/firestore': { onDocumentDeleted: (_opts, handler) => handler },
+    'firebase-functions/v2/tasks': { onTaskDispatched: () => {} },
+    'firebase-admin': { firestore: () => db },
     'firebase-admin/functions': { getFunctions: () => ({ taskQueue: target => ({
-      delete: task => { assert.ok(committed); deleted.push({ target, task }); return gate.promise; },
+      delete: id => { deleted.push([target.split('/').pop(), id]); return cleanup.promise; },
     }) }) },
-    './lib/pruneTokenInUsers': {}, './src/memberBooking': {}, './src/cancelClass': {},
+    '../lib/pruneTokenInUsers': {}, '../lib/sendMulticast': {},
+  });
+  const booking = {
+    classId: 'class',
+    reminderTaskNames: ['projects/demo/locations/us-central1/queues/sendBookingReminder/tasks/regular', '', null],
+    totalPassTaskNames: ['totalpass'],
   };
-  for (const name of ['bookingReminders', 'totalPassReminders', 'waitlistNotifications', 'generateDailyClasses', 'userUnlockNotifications']) mocks[`./src/${name}`] = {};
-  const { cancelBooking } = load('functions/index.js', mocks);
-  const pending = cancelBooking({ auth: { uid: 'member' }, data: { classId: 'class' } });
+  const pending = onBookingDelete({ data: { data: () => booking } }).then(() => { finished = true; });
   await tick();
-  assert.deepEqual(deleted.map(item => item.task), ['regular', 'totalpass']);
-  gate.reject(new Error('cleanup failure')); // Best effort cleanup must not fail cancellation.
-  assert.equal((await pending).success, true);
+  assert.deepEqual(deleted, [['sendBookingReminder', 'regular'], ['sendTotalPassReminder', 'totalpass']]);
+  assert.equal(lookedUpWaitlist, true);
+  waitlist.resolve({ docs: [] });
+  await tick();
+  assert.equal(finished, false);
+  cleanup.reject(new Error('cleanup failure'));
+  await pending;
 });
 
 test('member auth starts agenda listeners while push setup is still pending', async () => {
