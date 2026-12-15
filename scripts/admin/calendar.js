@@ -55,67 +55,72 @@ Object.assign(AdminPanel, {
     };
   },
 
+  getTodayDayIndex(){
+    const today = new Date(`${this.dateHelper.today()}T00:00:00-06:00`);
+    return Number.isNaN(today.getTime()) ? -1 : today.getUTCDay();
+  },
+
   highlightTodayColumn(){
-    const todayStr = this.dateHelper.today();
-    const today = new Date(`${todayStr}T00:00:00-06:00`);
-    const dow = Number.isNaN(today.getTime()) ? -1 : today.getUTCDay();
+    const dow = this.getTodayDayIndex();
     const headerOrder = [1, 2, 3, 4, 5, 6, 0];
-    const headerLabels = document.querySelectorAll('.calendar-header .day-label');
-    headerLabels.forEach((label, index) => {
-      const labelDay = headerOrder[index] ?? null;
-      if (dow >= 0 && labelDay === dow) label.classList.add('today-label');
-      else label.classList.remove('today-label');
+    document.querySelectorAll('.calendar-header .day-label').forEach((label, index) => {
+      label.classList.toggle('today-label', dow >= 0 && headerOrder[index] === dow);
     });
     document.querySelectorAll('.day-grid').forEach(grid => {
-      const index = Number(grid.dataset.dayIndex);
-      if (index === dow){ grid.classList.add('today-column'); }
-      else { grid.classList.remove('today-column'); }
+      grid.classList.toggle('today-column', Number(grid.dataset.dayIndex) === dow);
     });
+  },
+
+  // Updates which weekday column is shown on <=768px viewports without resetting on live syncs.
+  selectCalendarDay(dayIndex){
+    const fallback = this.getTodayDayIndex();
+    const target = Number.isInteger(dayIndex) && dayIndex >= 0 && dayIndex <= 6
+      ? dayIndex
+      : (Number.isInteger(this.state.selectedMobileDay) ? this.state.selectedMobileDay : (fallback >= 0 ? fallback : 1));
+    this.state.selectedMobileDay = target;
+    const headerOrder = [1, 2, 3, 4, 5, 6, 0];
+    document.querySelectorAll('.calendar-header .day-label').forEach((label, index) => {
+      label.classList.toggle('active-mobile-day', headerOrder[index] === target);
+    });
+    document.querySelectorAll('.day-grid').forEach(grid => {
+      grid.classList.toggle('active-mobile-day', Number(grid.dataset.dayIndex) === target);
+    });
+    document.querySelectorAll('.calendar-day-picker .day-picker-btn').forEach(btn => {
+      btn.setAttribute('aria-pressed', String(Number(btn.dataset.dayIndex) === target));
+    });
+    this.updateCurrentTimeIndicator();
   },
 
   // Keeps the current-time indicator aligned with the Mexico City schedule.
   updateCurrentTimeIndicator(){
     const calendarGrid = document.querySelector('.calendar-grid');
     if (!calendarGrid) return;
+    calendarGrid.querySelector('.current-time-line')?.remove();
+    if (!this.dateHelper.today()) return;
 
-    const existing = calendarGrid.querySelector('.current-time-line');
-    if (existing) existing.remove();
-
-    const todayStr = this.dateHelper.today();
-    if (!todayStr) return;
-
-    const today = new Date(`${todayStr}T00:00:00-06:00`);
-    const dow = Number.isNaN(today.getTime()) ? null : today.getUTCDay();
+    const dow = this.getTodayDayIndex();
+    if (typeof window !== 'undefined' && window.matchMedia?.('(max-width: 768px)')?.matches && this.state.selectedMobileDay !== dow) return;
     const timeParts = this.timePartsFmt.formatToParts(new Date());
-    const hourPart = timeParts.find(p => p.type === 'hour');
-    const minutePart = timeParts.find(p => p.type === 'minute');
-    const hour = hourPart ? Number(hourPart.value) : NaN;
-    const minutes = minutePart ? Number(minutePart.value) : NaN;
+    const hour = Number(timeParts.find(p => p.type === 'hour')?.value);
+    const minutes = Number(timeParts.find(p => p.type === 'minute')?.value);
     if (!Number.isFinite(hour) || !Number.isFinite(minutes)) return;
 
     const minutesFromStart = ((hour * 60) + minutes) - (this.calendarStartHour * 60);
     const totalMinutes = (this.calendarEndHour - this.calendarStartHour) * 60;
     if (minutesFromStart < 0 || minutesFromStart > totalMinutes) return;
 
-    const hourHeightRaw = getComputedStyle(document.documentElement).getPropertyValue('--hour-height');
-    const hourHeight = Number.parseFloat(hourHeightRaw) || 64;
-    const offsetPx = (minutesFromStart / 60) * hourHeight;
-
+    const hourHeight = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hour-height')) || 64;
     const line = document.createElement('div');
     line.className = 'current-time-line';
-    line.style.top = `${offsetPx}px`;
+    line.style.top = `${(minutesFromStart / 60) * hourHeight}px`;
     line.setAttribute('aria-hidden', 'true');
-    if (dow !== null){
-      const dayContainers = this.getCalendarDayContainers();
-      const todayContainer = dayContainers[dow];
-      if (todayContainer){
-        const gridRect = calendarGrid.getBoundingClientRect();
-        const dayRect = todayContainer.getBoundingClientRect();
-        const dotOffset = dayRect && gridRect ? (dayRect.left - gridRect.left) + (dayRect.width / 2) : 12;
-        line.style.setProperty('--current-time-indicator-x', `${Math.max(dotOffset, 12)}px`);
-      }
+    const todayContainer = dow >= 0 ? this.getCalendarDayContainers()[dow] : null;
+    if (todayContainer){
+      const gridRect = calendarGrid.getBoundingClientRect();
+      const dayRect = todayContainer.getBoundingClientRect();
+      const dotOffset = dayRect && gridRect ? (dayRect.left - gridRect.left) + (dayRect.width / 2) : 12;
+      line.style.setProperty('--current-time-indicator-x', `${Math.max(dotOffset, 12)}px`);
     }
-
     calendarGrid.appendChild(line);
   },
 
@@ -133,44 +138,30 @@ Object.assign(AdminPanel, {
       clearInterval(this.currentTimeTicker);
       this.currentTimeTicker = null;
     }
-    const calendarGrid = document.querySelector('.calendar-grid');
-    if (calendarGrid){
-      const indicator = calendarGrid.querySelector('.current-time-line');
-      if (indicator) indicator.remove();
-    }
+    document.querySelector('.calendar-grid .current-time-line')?.remove();
   },
 
   renderCalendarGrid(){
     this.updateCalendarHours(); // hides empty early hours (calendar-hours.js)
-    const headerLabels = document.querySelectorAll('.calendar-header .day-label');
-    if (headerLabels.length){
-      const fallbackLabels = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
-      headerLabels.forEach((label, index) => {
-        const labelText = this.formatWeekdayLabel(this.state.weekDates[index]) || fallbackLabels[index] || label.textContent;
-        label.textContent = labelText;
-      });
-    }
+    const fallbackLabels = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+    document.querySelectorAll('.calendar-header .day-label').forEach((label, index) => {
+      label.textContent = this.formatWeekdayLabel(this.state.weekDates[index]) || fallbackLabels[index] || label.textContent;
+    });
 
     const dayContainers = this.getCalendarDayContainers();
-
     const dayEvents = {};
     Object.values(dayContainers).forEach(container => {
-      if (container){
-        container.innerHTML = '';
-        container.classList.remove('today-column');
-      }
+      if (!container) return;
+      container.innerHTML = '';
+      container.classList.remove('today-column');
     });
 
-    const sorted = [...this.state.classes].sort((a,b)=>{
-      const sa = new Date(`${a.classDate}T${a.time}:00Z`).getTime();
-      const sb = new Date(`${b.classDate}T${b.time}:00Z`).getTime();
-      return sa - sb;
-    });
+    const sorted = [...this.state.classes].sort((a,b) =>
+      new Date(`${a.classDate}T${a.time}:00Z`).getTime() - new Date(`${b.classDate}T${b.time}:00Z`).getTime()
+    );
 
     const START_HOUR = this.calendarStartHour;
-    const END_HOUR = this.calendarEndHour;
-    const TOTAL_MINUTES = Math.max((END_HOUR - START_HOUR) * 60, 1);
-    const hourHeight = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hour-height')) || 64;
+    const TOTAL_MINUTES = Math.max((this.calendarEndHour - START_HOUR) * 60, 1);
 
     for (const cls of sorted){
       const localDateStr = cls.localDate || cls.classDate;
@@ -242,17 +233,17 @@ Object.assign(AdminPanel, {
         const widthPercent = 100 / Math.max(event.overlapSpan || 1, 1);
         const leftPercent = widthPercent * event.column;
 
-        const block = document.createElement('div');
+        const block = document.createElement('button');
+        block.type = 'button';
         block.className = 'class-block';
         if (this.isClassRunningNow(cls)) block.classList.add('running');
         // CSS units stay aligned when orientation changes the hour-height token.
         block.style.setProperty('--class-start-hour', String(visibleStart / 60));
         block.style.setProperty('--class-duration-hours', String((visibleEnd - visibleStart) / 60));
         block.dataset.overlap = String(event.overlapSpan || 1);
+        if (cls.id) block.dataset.classId = cls.id;
         block.style.left = `calc(${leftPercent}% + 3px)`;
         block.style.width = `calc(${widthPercent}% - 6px)`;
-        block.setAttribute('role','button');
-        block.tabIndex = 0;
 
         const enrolled = Number(cls.enrolledCount || 0);
         const capacity = Number(cls.capacity || 0);
@@ -261,24 +252,18 @@ Object.assign(AdminPanel, {
         const startLabel = DOMPurify.sanitize(this.timeFmt.format(new Date(event.startMs)));
         const endLabel = DOMPurify.sanitize(this.timeFmt.format(new Date(event.endMs)));
         const full = capacity > 0 && enrolled >= capacity;
-        block.setAttribute('aria-label', `Editar ${safeName} de ${startLabel} a ${endLabel}, ${enrolled} de ${capacity || '—'} lugares reservados`);
         block.title = `${safeName}: ${startLabel} - ${endLabel}`;
 
         block.innerHTML = `
-          <div class="class-meta">
+          <span class="class-meta">
             <strong class="text-sm text-white leading-tight">${safeName}</strong>
             <time class="class-start">${startLabel}</time>
             <span class="class-booked${full ? ' is-full' : ''}" title="Lugares reservados">${enrolled}/${capacity || '—'}</span>
-          </div>
-          <span class="text-xs text-zinc-300">${safeInstructor || 'Instructor por asignar'}</span>
+          </span>
+          <span class="class-capacity text-xs text-zinc-300">${safeInstructor || 'Instructor por asignar'}</span>
+          <span class="sr-only">, termina ${endLabel}, editar clase</span>
         `;
         block.onclick = () => this.showClassModal(cls);
-        block.onkeydown = (evt) => {
-          if (evt.key === 'Enter' || evt.key === ' '){
-            evt.preventDefault();
-            this.showClassModal(cls);
-          }
-        };
         fragment.appendChild(block);
       });
 
@@ -288,8 +273,16 @@ Object.assign(AdminPanel, {
       }
     });
 
+    const picker = document.querySelector('.calendar-day-picker');
+    if (picker && !picker.dataset.bound){
+      picker.dataset.bound = '1';
+      picker.addEventListener('click', (evt) => {
+        const btn = evt.target.closest?.('.day-picker-btn');
+        if (btn) this.selectCalendarDay(Number(btn.dataset.dayIndex));
+      });
+    }
     this.highlightTodayColumn();
-    this.updateCurrentTimeIndicator();
+    this.selectCalendarDay(this.state.selectedMobileDay);
     this.ensureCurrentTimeTicker();
   },
 });

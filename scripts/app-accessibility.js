@@ -60,22 +60,45 @@
   panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-labelledby', 'modal-title');
   let returnFocus;
+  let returnClassId = null;
   let wasOpen = false;
   const focusables = () => [...modal.querySelectorAll('button, input, select, textarea, [tabindex="0"]')]
     .filter(el => !el.disabled && el.getClientRects().length);
+  const captureTrigger = (target) => {
+    if (wasOpen) return;
+    const trigger = (target && typeof target.closest === 'function' && target.closest('button, a, [tabindex]'))
+      || document.activeElement;
+    if (trigger && !modal.contains(trigger)) {
+      returnFocus = trigger;
+      returnClassId = trigger.dataset?.classId || null;
+    }
+  };
   const sync = () => {
     const open = !modal.classList.contains('hidden');
     if (open === wasOpen) return;
     wasOpen = open;
     main.inert = open;
     if (open) {
-      if (!modal.contains(document.activeElement)) returnFocus = document.activeElement;
+      if (!returnFocus && !modal.contains(document.activeElement)) captureTrigger(document.activeElement);
       focusables()[0]?.focus();
-    } else if (returnFocus?.isConnected) returnFocus.focus();
+    } else {
+      let target = returnFocus?.isConnected ? returnFocus : null;
+      if (!target && returnClassId) {
+        target = [...document.querySelectorAll('.class-block[data-class-id]')]
+          .find(el => el.dataset.classId === returnClassId) || null;
+      }
+      if (!target && returnClassId) {
+        target = document.getElementById('create-class-btn') || main;
+      }
+      target?.focus();
+      returnFocus = null;
+      returnClassId = null;
+    }
   };
-  // Capture the trigger before existing code focuses a modal field.
-  document.addEventListener('click', () => {
-    if (!wasOpen && !modal.contains(document.activeElement)) returnFocus = document.activeElement;
+  // Capture the trigger on click or keyboard activation before modal focus moves.
+  document.addEventListener('click', (event) => captureTrigger(event.target), true);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') captureTrigger(event.target);
   }, true);
   new MutationObserver(sync).observe(modal, { attributes: true, attributeFilter: ['class'] });
   modal.addEventListener('keydown', event => {

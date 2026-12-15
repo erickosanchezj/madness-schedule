@@ -37,11 +37,12 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px var(--calendar
 .time-column { position: relative; padding-top: var(--space-xs); }
 .time-slot { height: var(--hour-height); font-size: 0.75rem; color: var(--calendar-color-12); display: flex; align-items: flex-start; justify-content: flex-end; padding-right: var(--space-xs); }
 .time-slot::after { content: ''; position: relative; display: block; width: 8px; height: 1px; margin-top: var(--space-xs); margin-left: var(--space-xs); background: var(--calendar-color-13); }
-.day-grid { position: relative; min-height: calc(var(--hour-height) * var(--calendar-hours, 16)); background: var(--calendar-color-14); border: 1px solid var(--calendar-color-15); border-radius: 0.75rem; overflow: hidden; }
-.day-grid::before { content: ''; position: absolute; inset: 0; background-image: repeating-linear-gradient( to bottom, var(--calendar-color-11) 0px, var(--calendar-color-11) 1px, transparent 1px, transparent var(--hour-height) ); pointer-events: none; }
+.day-grid { position: relative; min-height: calc(var(--hour-height) * var(--calendar-hours, 16)); background: var(--calendar-color-14); border: 1px solid var(--calendar-color-15); border-radius: 0.75rem; overflow: visible; }
+.day-grid::before { content: ''; position: absolute; inset: 0; border-radius: inherit; overflow: hidden; background-image: repeating-linear-gradient( to bottom, var(--calendar-color-11) 0px, var(--calendar-color-11) 1px, transparent 1px, transparent var(--hour-height) ); pointer-events: none; }
 .current-time-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--color-paper-3); box-shadow: 0 0 12px var(--calendar-color-18); z-index: 5; pointer-events: none; }
 .current-time-line::before { content: ''; position: absolute; left: var(--current-time-indicator-x, 12px); top: 50%; transform: translateY(-50%); width: 10px; height: 10px; border-radius: 9999px; background: var(--calendar-color-19); border: 2px solid var(--calendar-color-20); box-shadow: 0 0 8px var(--calendar-color-21); }
-.class-block { position: absolute; border-radius: 0.75rem; background: var(--color-paper-3); border: 1px solid var(--calendar-color-24); padding: var(--space-xs); color: var(--calendar-color-25); font-size: 0.75rem; overflow: hidden; display: flex; flex-direction: column; gap: 0.35rem; cursor: pointer; transition-property: transform, box-shadow; transition-duration: 150ms; transition-timing-function: ease-out; }
+.class-block { position: absolute; border-radius: 0.75rem; background: var(--color-paper-3); border: 1px solid var(--calendar-color-24); padding: var(--space-xs); color: var(--calendar-color-25); font-size: 0.75rem; text-align: left; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 0.35rem; cursor: pointer; transition-property: transform, box-shadow; transition-duration: 150ms; transition-timing-function: ease-out; }
+.class-block:focus-visible { z-index: 6; outline-offset: 2px; }
 .class-block:hover { transform: translateY(-1px); box-shadow: 0 10px 18px var(--calendar-color-26); }
 .class-block.running { border: 2px solid var(--calendar-color-27); box-shadow: 0 0 0 2px var(--calendar-color-28); }
 .class-block .class-meta { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-2xs); }
@@ -53,23 +54,25 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px var(--calendar
 .toggle-indicator { transition: transform 0.2s ease; }
 .day-column[open] .toggle-indicator { transform: rotate(180deg); }
 .day-label.today-label { background: var(--calendar-color-36); border-color: var(--calendar-color-32); color: var(--calendar-color-37); }
+.calendar-container > .overflow-x-auto { padding-inline: 4px; }
+.calendar-day-picker { display: none; }
+.day-picker-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 0; min-height: 44px; padding: 0 0.25rem; border-radius: 0.75rem; background: var(--calendar-color-10); border: 1px solid var(--calendar-color-11); color: var(--color-ink-2); font-size: 0.75rem; font-weight: 500; }
+.day-picker-btn:hover { background: var(--color-paper-3); }
+.day-picker-btn[aria-pressed='true'] { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); font-weight: 700; }
       @media (max-width: 1024px) {
         .calendar-header,
 .calendar-grid { grid-template-columns: 70px repeat(7, 180px); }
       }
-      /* Phones and tablets: show yesterday, today and tomorrow. */
-      /* Auto columns let Monday and Sunday show only two days when a neighbour is outside the loaded week. */
+      /* Phones and tablets: show the selected weekday with a 7-day picker above. */
       @media (max-width: 768px) {
+        .calendar-day-picker { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.25rem; padding: 2px; }
         .calendar-header,
-.calendar-grid { grid-template-columns: 52px; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
-.calendar-header .day-label { display: none; padding-inline: var(--space-2xs); font-size: .6875rem; }
-.calendar-header .day-label.today-label,
-.calendar-header .day-label:has(+ .today-label),
-.calendar-header .today-label + .day-label { display: block; }
+.calendar-grid { grid-template-columns: 52px minmax(0, 1fr); }
+.calendar-header .day-label { display: none; padding-inline: var(--space-2xs); font-size: .75rem; }
+.calendar-header .day-label.active-mobile-day { display: block; }
 .calendar-grid .day-grid { display: none; }
-.calendar-grid .day-grid.today-column,
-.calendar-grid .day-grid:has(+ .today-column),
-.calendar-grid .today-column + .day-grid { display: block; }
+.calendar-grid .day-grid.active-mobile-day { display: block; }
+.calendar-grid:not(:has(.day-grid.today-column.active-mobile-day)) .current-time-line { display: none; }
       }
       @media (max-width: 640px) {
         :root { --hour-height: 52px; }
@@ -100,6 +103,10 @@ input:not([type='checkbox']):not([type='radio']), select, textarea { border: 1px
 #admin-panel input { min-width: 0; }
 #admin-panel .day-column { padding-bottom: var(--space-xl); }
 .class-block .class-meta { flex-direction: column; }
+@media (max-width: 768px) {
+  .class-block .class-meta { flex-direction: row; align-items: baseline; flex-wrap: wrap; width: 100%; }
+  .class-block .class-meta strong { margin-right: auto; }
+}
 #subscription-section-body [data-subscription-apply]:disabled { background-color: var(--color-paper-3) !important; color: var(--color-muted) !important; border: 1px solid var(--color-rule); }
 @media (max-width: 640px) {
   #subscription-section-body table, #subscription-section-body tbody { display: block; width: 100%; }
@@ -121,5 +128,5 @@ input:not([type='checkbox']):not([type='radio']), select, textarea { border: 1px
   .class-block .class-meta { gap: 0; }
   .class-block strong { font-size: .75rem; }
   .class-block .class-start { font-size: .6875rem; white-space: nowrap; }
-  .class-block > span { display: none; }
+  .class-block .class-capacity { display: none; }
 }

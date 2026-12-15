@@ -162,14 +162,12 @@ Object.assign(AdminPanel, {
     document.getElementById('cancel-button').onclick = () => this.hideClassModal();
     document.getElementById('save-button').onclick = () => this.saveClass();
     const modal = document.getElementById('class-modal');
-    const saveBtnEl = document.getElementById('save-button');
     const timeEl = document.getElementById('class-time');
     if (timeEl){
       timeEl.readOnly = true;
       timeEl.classList.add('cursor-not-allowed','opacity-60');
     }
     if (modal) modal.classList.remove('hidden');
-    saveBtnEl?.focus();
     await this.refreshClassTimeLock(cls);
     document.getElementById('modal-title').textContent = 'Editar clase';
     document.getElementById('save-button').textContent = 'Guardar cambios';
