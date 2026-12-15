@@ -56,6 +56,25 @@ Object.assign(AdminPanel, {
     this.renderSubscriptionUsers();
   },
 
+  // Converts a Firestore Timestamp, Date, or date string into a valid Date or null.
+  parseFirestoreDate(raw){
+    if (raw?.toDate) return raw.toDate();
+    if (raw instanceof Date && !Number.isNaN(raw.getTime())) return raw;
+    if (!raw) return null;
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  },
+
+  // Escapes HTML attribute characters so quotes in names or IDs never break markup.
+  escapeAttr(value = ''){
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  },
+
   renderSubscriptionUsers(){
     const tbody = document.getElementById('subscription-users-list');
     const loading = document.getElementById('subscription-loading');
@@ -67,7 +86,7 @@ Object.assign(AdminPanel, {
       // Search only looks inside the selected filter, so point staff to "Todos" when it is narrowed.
       const filtered = (document.getElementById('subscription-filter')?.value || 'all') !== 'all';
       const hint = filtered ? ' con este filtro. Elige "Todos los usuarios" para buscar a todos.' : '';
-      tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-zinc-400">No se encontraron usuarios${hint}</td></tr>`;
+      tbody.innerHTML = `<tr role="row"><td role="cell" colspan="6" class="p-4 text-center text-zinc-400">No se encontraron usuarios${hint}</td></tr>`;
       return;
     }
 
@@ -76,44 +95,21 @@ Object.assign(AdminPanel, {
       const totalPassSelfMarked = user.totalPass === true;
       const totalPassVerified = user.totalPassVerified === true;
       const subscriptionStatus = user.subscriptionStatus || 'unpaid';
-      const paidRaw = user.subscriptionPaidDate;
-      let paidDate = 'Nunca';
-      let paidDateObj = null;
-      if (paidRaw?.toDate) {
-        paidDateObj = paidRaw.toDate();
-      } else if (paidRaw instanceof Date && !Number.isNaN(paidRaw.getTime())) {
-        paidDateObj = paidRaw;
-      } else if (paidRaw) {
-        const parsed = new Date(paidRaw);
-        if (!Number.isNaN(parsed.getTime())) {
-          paidDateObj = parsed;
-        }
-      }
-      if (paidDateObj) {
-        paidDate = this.fullDateFmt.format(paidDateObj);
-      }
+      const paidDateObj = this.parseFirestoreDate(user.subscriptionPaidDate);
+      const paidDate = paidDateObj ? this.fullDateFmt.format(paidDateObj) : 'Nunca';
+
       // Compute five-day grace details so admins can see who is still within the window.
-      const graceRaw = user.subscriptionGraceUntil;
-      let graceUntil = null;
-      if (graceRaw?.toDate) {
-        graceUntil = graceRaw.toDate();
-      } else if (graceRaw instanceof Date && !Number.isNaN(graceRaw.getTime())) {
-        graceUntil = graceRaw;
-      } else if (graceRaw) {
-        const parsedGrace = new Date(graceRaw);
-        if (!Number.isNaN(parsedGrace.getTime())) {
-          graceUntil = parsedGrace;
-        }
-      }
-      let graceLabel = '';
-      let graceActive = false;
-      if (graceUntil instanceof Date && !Number.isNaN(graceUntil.getTime())) {
-        graceLabel = this.dayShortFmt.format(graceUntil);
-        graceActive = graceUntil.getTime() > Date.now();
-      }
+      const graceUntil = this.parseFirestoreDate(user.subscriptionGraceUntil);
+      const graceLabel = graceUntil ? this.dayShortFmt.format(graceUntil) : '';
+      const graceActive = graceUntil ? graceUntil.getTime() > Date.now() : false;
       const safeGraceLabel = graceLabel ? DOMPurify.sanitize(graceLabel) : '';
-      const safeName = DOMPurify.sanitize(user.displayName || 'Sin nombre');
-      const safeEmail = DOMPurify.sanitize(user.email || '');
+
+      const rawName = (user.displayName || '').trim();
+      const rawEmail = (user.email || '').trim();
+      const safeName = DOMPurify.sanitize(rawName || 'Sin nombre');
+      const safeEmail = DOMPurify.sanitize(rawEmail);
+      const memberLabel = this.escapeAttr(DOMPurify.sanitize(rawName || rawEmail || 'Sin nombre'));
+      const safeUserId = this.escapeAttr(user.id || '');
 
       let totalPassDisplay = 'No';
       let totalPassClass = 'text-zinc-400';
@@ -159,19 +155,23 @@ Object.assign(AdminPanel, {
       }).join('');
 
       if (subscriptionType === 'monthly' && subscriptionStatus !== 'paid') {
-        actions += `<button onclick="AdminPanel.markUserAsPaid('${user.id}')" class="bg-green-600 hover:bg-green-700 text-white text-xs py-1 px-3 rounded mr-2">Marcar como pagado</button>`;
+        actions += `<button type="button" data-user-id="${safeUserId}" onclick="AdminPanel.markUserAsPaid(this.dataset.userId)" aria-label="Marcar como pagado a ${memberLabel}" class="bg-green-600 hover:bg-green-700 text-white text-xs py-1 px-3 rounded">Marcar como pagado</button>`;
       }
 
       if (totalPassSelfMarked && !totalPassVerified) {
-        actions += `<button onclick="AdminPanel.verifyTotalPass('${user.id}', true)" class="bg-blue-600 hover:bg-blue-700 text-white text-xs py-1 px-3 rounded mr-2">Verificar TotalPass</button>`;
-        actions += `<button onclick="AdminPanel.verifyTotalPass('${user.id}', false)" class="bg-rose-600 hover:bg-rose-700 text-white text-xs py-1 px-3 rounded">Rechazar</button>`;
+        actions += `<button type="button" data-user-id="${safeUserId}" onclick="AdminPanel.verifyTotalPass(this.dataset.userId, true)" aria-label="Verificar TotalPass de ${memberLabel}" class="bg-blue-600 hover:bg-blue-700 text-white text-xs py-1 px-3 rounded">Verificar TotalPass</button>`;
+        actions += `<button type="button" data-user-id="${safeUserId}" onclick="AdminPanel.verifyTotalPass(this.dataset.userId, false)" aria-label="Rechazar TotalPass de ${memberLabel}" class="bg-rose-600 hover:bg-rose-700 text-white text-xs py-1 px-3 rounded">Rechazar</button>`;
       }
 
       actions += `
-        <select data-subscription-select="${user.id}" onchange="AdminPanel.showSubscriptionTypeModal('${user.id}', this)" class="bg-zinc-700 hover:bg-zinc-600 text-white text-xs py-1 px-2 rounded ml-2">
-          <option value="" selected disabled>Cambiar tipo</option>
-          ${subscriptionTypeOptions}
-        </select>`;
+        <div data-subscription-group class="inline-flex flex-wrap items-center gap-2 max-w-full">
+          <label class="sr-only" for="subscription-type-${safeUserId}">Tipo de suscripción para ${memberLabel}</label>
+          <select id="subscription-type-${safeUserId}" data-subscription-select="${safeUserId}" onchange="AdminPanel.onSubscriptionTypeChange(this)" class="bg-zinc-700 hover:bg-zinc-600 text-white text-xs py-1 px-2 rounded max-w-full">
+            <option value="" selected disabled>Cambiar tipo</option>
+            ${subscriptionTypeOptions}
+          </select>
+          <button type="button" data-subscription-apply="${safeUserId}" onclick="AdminPanel.applySubscriptionType(this.dataset.subscriptionApply, this)" aria-label="Aplicar tipo de suscripción para ${memberLabel}" disabled class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs py-1 px-3 rounded">Aplicar</button>
+        </div>`;
 
       const typeBadge = subscriptionType === 'monthly'
         ? 'bg-blue-600'
@@ -186,18 +186,18 @@ Object.assign(AdminPanel, {
           : 'Por clase';
 
       return `
-        <tr>
-          <td class="p-3">
-            <button type="button" onclick="AdminPanel.openMemberCard('${user.id}')" class="admin-member-link font-medium text-left">${safeName}</button>${user.blacklisted ? ' <span class="admin-blocked-badge">Bloqueado</span>' : ''}
+        <tr role="row">
+          <th scope="row" role="rowheader" class="p-3 text-left font-normal">
+            <button type="button" data-user-id="${safeUserId}" onclick="AdminPanel.openMemberCard(this.dataset.userId)" class="admin-member-link font-medium text-left">${safeName}</button>${user.blacklisted ? ' <span class="admin-blocked-badge">Bloqueado</span>' : ''}
             <div class="text-xs text-zinc-400">${safeEmail}</div>
-          </td>
-          <td class="p-3">
+          </th>
+          <td role="cell" class="p-3">
             <span class="px-2 py-1 rounded text-xs ${typeBadge}">${typeLabel}</span>
           </td>
-          <td class="p-3 ${totalPassClass}">${totalPassDisplay}</td>
-          <td class="p-3 ${statusClass}">${statusDisplay}</td>
-          <td class="p-3 text-zinc-400">${paidDate}</td>
-          <td class="p-3">${actions}</td>
+          <td role="cell" class="p-3 ${totalPassClass}">${totalPassDisplay}</td>
+          <td role="cell" class="p-3 ${statusClass}">${statusDisplay}</td>
+          <td role="cell" class="p-3 text-zinc-400">${paidDate}</td>
+          <td role="cell" class="p-3"><div class="flex flex-wrap items-center gap-2">${actions}</div></td>
         </tr>
       `;
     }).join('');

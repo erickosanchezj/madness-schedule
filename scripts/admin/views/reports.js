@@ -35,18 +35,19 @@ document.querySelector('[data-view="subscriptions"]').outerHTML = `
           <div id="user-details-container" class="mb-4 hidden space-y-4"></div>
 
           <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-              <thead class="bg-zinc-700">
-                <tr>
-                  <th class="p-3 text-left">Usuario</th>
-                  <th class="p-3 text-left">Tipo de suscripción</th>
-                  <th class="p-3 text-left">Estado TotalPass</th>
-                  <th class="p-3 text-left">Estado de pago</th>
-                  <th class="p-3 text-left">Última fecha de pago</th>
-                  <th class="p-3 text-left">Acciones</th>
+            <table role="table" class="w-full text-sm">
+              <caption class="sr-only">Lista de suscripciones de usuarios</caption>
+              <thead role="rowgroup" class="bg-zinc-700">
+                <tr role="row">
+                  <th scope="col" role="columnheader" class="p-3 text-left">Usuario</th>
+                  <th scope="col" role="columnheader" class="p-3 text-left">Tipo de suscripción</th>
+                  <th scope="col" role="columnheader" class="p-3 text-left">Estado TotalPass</th>
+                  <th scope="col" role="columnheader" class="p-3 text-left">Estado de pago</th>
+                  <th scope="col" role="columnheader" class="p-3 text-left">Última fecha de pago</th>
+                  <th scope="col" role="columnheader" class="p-3 text-left">Acciones</th>
                 </tr>
               </thead>
-              <tbody id="subscription-users-list" class="divide-y divide-zinc-700">
+              <tbody id="subscription-users-list" role="rowgroup" class="divide-y divide-zinc-700">
                 <!-- Users will be populated here -->
               </tbody>
             </table>

@@ -67,10 +67,29 @@ Object.assign(AdminPanel, {
     }
   },
 
-  async showSubscriptionTypeModal(userId, selectEl){
+  // Enables or disables the row's Aplicar button when a plan is chosen, without opening dialogs.
+  onSubscriptionTypeChange(selectEl){
+    const applyBtn = selectEl?.closest?.('[data-subscription-group]')?.querySelector?.('[data-subscription-apply]');
+    if (applyBtn) applyBtn.disabled = !selectEl?.value;
+  },
+
+  // Triggers the confirmation modal only when the admin explicitly clicks Aplicar.
+  applySubscriptionType(userId, applyBtn){
+    const selectEl = applyBtn?.closest?.('[data-subscription-group]')?.querySelector?.('[data-subscription-select]');
+    return this.showSubscriptionTypeModal(userId, selectEl, applyBtn);
+  },
+
+  // Resets the row selector back to placeholder and disables Aplicar again.
+  resetSubscriptionControl(selectEl, applyBtn){
+    if (selectEl) selectEl.value = '';
+    const btn = applyBtn || selectEl?.closest?.('[data-subscription-group]')?.querySelector?.('[data-subscription-apply]');
+    if (btn) btn.disabled = true;
+  },
+
+  async showSubscriptionTypeModal(userId, selectEl, applyBtn){
     const user = this.state.subscriptionUsers.find(u => u.id === userId);
     if (!user) {
-      if (selectEl) selectEl.value = '';
+      this.resetSubscriptionControl(selectEl, applyBtn);
       return;
     }
 
@@ -79,7 +98,7 @@ Object.assign(AdminPanel, {
       const validTypes = ['monthly','totalpass','dropin'];
       if (!validTypes.includes(newType)) {
         this.showToast({ title:'Tipo inválido', message:'Debe ser: monthly, totalpass, o dropin', variant:'error' });
-        selectEl.value = '';
+        this.resetSubscriptionControl(selectEl, applyBtn);
         return;
       }
 
@@ -97,17 +116,18 @@ Object.assign(AdminPanel, {
         confirmLabel: 'Cambiar tipo'
       });
       if (!confirmed) {
-        selectEl.value = '';
+        this.resetSubscriptionControl(selectEl, applyBtn);
         return;
       }
 
-      this.db.collection('users').doc(userId).update({ subscriptionType:newType }).then(() => {
+      try {
+        await this.db.collection('users').doc(userId).update({ subscriptionType:newType });
         this.showToast({ title:'Tipo actualizado', message:`Tipo de suscripción cambiado a: ${newType}` });
-      }).catch(err => {
+      } catch (err) {
         this.showToast({ title:'Error', message:err.message, variant:'error' });
-      }).finally(() => {
-        selectEl.value = '';
-      });
+      } finally {
+        this.resetSubscriptionControl(selectEl, applyBtn);
+      }
       return;
     }
   },
