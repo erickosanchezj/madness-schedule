@@ -14,6 +14,15 @@ document.querySelector('[data-view="week"]').outerHTML = `
         <section class="admin-card" aria-labelledby="week-title">
           <h2 id="week-title" class="admin-card-title">Clases de la semana</h2>
           <div class="calendar-container space-y-4">
+            <div class="calendar-day-picker" role="group" aria-label="Seleccionar día de la semana">
+              <button type="button" class="day-picker-btn" data-day-index="1" aria-pressed="false">Lun</button>
+              <button type="button" class="day-picker-btn" data-day-index="2" aria-pressed="false">Mar</button>
+              <button type="button" class="day-picker-btn" data-day-index="3" aria-pressed="false">Mié</button>
+              <button type="button" class="day-picker-btn" data-day-index="4" aria-pressed="false">Jue</button>
+              <button type="button" class="day-picker-btn" data-day-index="5" aria-pressed="false">Vie</button>
+              <button type="button" class="day-picker-btn" data-day-index="6" aria-pressed="false">Sáb</button>
+              <button type="button" class="day-picker-btn" data-day-index="0" aria-pressed="false">Dom</button>
+            </div>
             <div class="overflow-x-auto pb-2">
               <div class="lg:min-w-[960px] space-y-2">
                 <div class="calendar-header text-xs font-semibold normal-case text-zinc-400">
@@ -46,13 +55,13 @@ document.querySelector('[data-view="week"]').outerHTML = `
                     <div class="time-slot">21:00</div>
                     <div class="time-slot">22:00</div>
                   </div>
-                  <div id="monday-grid" class="day-grid" data-day-index="1" aria-label="Clases del lunes"></div>
-                  <div id="tuesday-grid" class="day-grid" data-day-index="2" aria-label="Clases del martes"></div>
-                  <div id="wednesday-grid" class="day-grid" data-day-index="3" aria-label="Clases del miércoles"></div>
-                  <div id="thursday-grid" class="day-grid" data-day-index="4" aria-label="Clases del jueves"></div>
-                  <div id="friday-grid" class="day-grid" data-day-index="5" aria-label="Clases del viernes"></div>
-                  <div id="saturday-grid" class="day-grid" data-day-index="6" aria-label="Clases del sábado"></div>
-                  <div id="sunday-grid" class="day-grid" data-day-index="0" aria-label="Clases del domingo"></div>
+                  <div id="monday-grid" class="day-grid" role="region" data-day-index="1" aria-label="Clases del lunes"></div>
+                  <div id="tuesday-grid" class="day-grid" role="region" data-day-index="2" aria-label="Clases del martes"></div>
+                  <div id="wednesday-grid" class="day-grid" role="region" data-day-index="3" aria-label="Clases del miércoles"></div>
+                  <div id="thursday-grid" class="day-grid" role="region" data-day-index="4" aria-label="Clases del jueves"></div>
+                  <div id="friday-grid" class="day-grid" role="region" data-day-index="5" aria-label="Clases del viernes"></div>
+                  <div id="saturday-grid" class="day-grid" role="region" data-day-index="6" aria-label="Clases del sábado"></div>
+                  <div id="sunday-grid" class="day-grid" role="region" data-day-index="0" aria-label="Clases del domingo"></div>
                 </div>
               </div>
             </div>

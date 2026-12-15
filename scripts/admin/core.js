@@ -20,6 +20,7 @@ const AdminPanel = {
     recentNotifications: [],
     currentAttendance: {},
     selectedClass: null,
+    selectedMobileDay: null, // active weekday (0-6) shown on <=768px screens
     attendanceCharts: {},
     unsubClasses: null,
     unsubBookings: [],
