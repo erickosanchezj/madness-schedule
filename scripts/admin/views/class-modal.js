@@ -35,7 +35,7 @@ document.querySelector('[data-view="class-modal"]').outerHTML = `
               <input type="time" id="class-time" class="w-full bg-zinc-700 p-2 rounded">
             </div>
           </div>
-          <p id="class-time-warning" class="mt-2 text-xs text-amber-400 hidden"></p>
+          <p id="class-time-warning" role="status" aria-live="polite" class="mt-2 text-xs text-amber-400 hidden"></p>
           <div class="grid grid-cols-2 gap-4 mt-4">
             <div class="flex flex-col">
               <label for="class-duration" class="field-label">Duración (min)</label>
@@ -85,7 +85,7 @@ document.querySelector('[data-view="class-modal"]').outerHTML = `
           </div>
         </div>
         <div id="attendance-content" class="hidden" role="tabpanel" aria-labelledby="tab-attendance" hidden>
-          <div id="attendance-status-message" class="text-center text-zinc-400 p-4"></div>
+          <div id="attendance-status-message" role="status" aria-live="polite" class="text-center text-zinc-400 p-4"></div>
           <div id="attendance-list" class="space-y-2"></div>
           <button id="save-attendance-btn" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded mt-4 hidden">Guardar asistencia</button>
         </div>

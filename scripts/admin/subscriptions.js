@@ -82,15 +82,16 @@ Object.assign(AdminPanel, {
 
     if (loading) loading.classList.add('hidden');
 
-    if (!this.state.subscriptionUsers.length){
-      // Search only looks inside the selected filter, so point staff to "Todos" when it is narrowed.
-      const filtered = (document.getElementById('subscription-filter')?.value || 'all') !== 'all';
-      const hint = filtered ? ' con este filtro. Elige "Todos los usuarios" para buscar a todos.' : '';
-      tbody.innerHTML = `<tr role="row"><td role="cell" colspan="6" class="p-4 text-center text-zinc-400">No se encontraron usuarios${hint}</td></tr>`;
-      return;
-    }
+    const updateBody = () => {
+      if (!this.state.subscriptionUsers.length){
+        // Search only looks inside the selected filter, so point staff to "Todos" when it is narrowed.
+        const filtered = (document.getElementById('subscription-filter')?.value || 'all') !== 'all';
+        const hint = filtered ? ' con este filtro. Elige "Todos los usuarios" para buscar a todos.' : '';
+        tbody.innerHTML = `<tr role="row"><td role="cell" colspan="6" class="p-4 text-center text-zinc-400">No se encontraron usuarios${hint}</td></tr>`;
+        return;
+      }
 
-    tbody.innerHTML = this.state.subscriptionUsers.map(user => {
+      tbody.innerHTML = this.state.subscriptionUsers.map(user => {
       const subscriptionType = user.subscriptionType || 'dropin';
       const totalPassSelfMarked = user.totalPass === true;
       const totalPassVerified = user.totalPassVerified === true;
@@ -155,12 +156,12 @@ Object.assign(AdminPanel, {
       }).join('');
 
       if (subscriptionType === 'monthly' && subscriptionStatus !== 'paid') {
-        actions += `<button type="button" data-user-id="${safeUserId}" onclick="AdminPanel.markUserAsPaid(this.dataset.userId)" aria-label="Marcar como pagado a ${memberLabel}" class="bg-green-600 hover:bg-green-700 text-white text-xs py-1 px-3 rounded">Marcar como pagado</button>`;
+        actions += `<button type="button" data-action="mark-paid" data-user-id="${safeUserId}" onclick="AdminPanel.markUserAsPaid(this.dataset.userId)" aria-label="Marcar como pagado a ${memberLabel}" class="bg-green-600 hover:bg-green-700 text-white text-xs py-1 px-3 rounded">Marcar como pagado</button>`;
       }
 
       if (totalPassSelfMarked && !totalPassVerified) {
-        actions += `<button type="button" data-user-id="${safeUserId}" onclick="AdminPanel.verifyTotalPass(this.dataset.userId, true)" aria-label="Verificar TotalPass de ${memberLabel}" class="bg-blue-600 hover:bg-blue-700 text-white text-xs py-1 px-3 rounded">Verificar TotalPass</button>`;
-        actions += `<button type="button" data-user-id="${safeUserId}" onclick="AdminPanel.verifyTotalPass(this.dataset.userId, false)" aria-label="Rechazar TotalPass de ${memberLabel}" class="bg-rose-600 hover:bg-rose-700 text-white text-xs py-1 px-3 rounded">Rechazar</button>`;
+        actions += `<button type="button" data-action="verify-totalpass" data-user-id="${safeUserId}" onclick="AdminPanel.verifyTotalPass(this.dataset.userId, true)" aria-label="Verificar TotalPass de ${memberLabel}" class="bg-blue-600 hover:bg-blue-700 text-white text-xs py-1 px-3 rounded">Verificar TotalPass</button>`;
+        actions += `<button type="button" data-action="reject-totalpass" data-user-id="${safeUserId}" onclick="AdminPanel.verifyTotalPass(this.dataset.userId, false)" aria-label="Rechazar TotalPass de ${memberLabel}" class="bg-rose-600 hover:bg-rose-700 text-white text-xs py-1 px-3 rounded">Rechazar</button>`;
       }
 
       actions += `
@@ -188,7 +189,7 @@ Object.assign(AdminPanel, {
       return `
         <tr role="row">
           <th scope="row" role="rowheader" class="p-3 text-left font-normal">
-            <button type="button" data-user-id="${safeUserId}" onclick="AdminPanel.openMemberCard(this.dataset.userId)" class="admin-member-link font-medium text-left">${safeName}</button>${user.blacklisted ? ' <span class="admin-blocked-badge">Bloqueado</span>' : ''}
+            <button type="button" data-action="open-member" data-user-id="${safeUserId}" onclick="AdminPanel.openMemberCard(this.dataset.userId)" class="admin-member-link font-medium text-left">${safeName}</button>${user.blacklisted ? ' <span class="admin-blocked-badge">Bloqueado</span>' : ''}
             <div class="text-xs text-zinc-400">${safeEmail}</div>
           </th>
           <td role="cell" class="p-3">
@@ -200,7 +201,29 @@ Object.assign(AdminPanel, {
           <td role="cell" class="p-3"><div class="flex flex-wrap items-center gap-2">${actions}</div></td>
         </tr>
       `;
-    }).join('');
+      }).join('');
+    };
+
+    if (typeof window !== 'undefined' && window.madnessA11y?.withPreservedFocus) {
+      window.madnessA11y.withPreservedFocus(tbody, updateBody, {
+        fallback: (root, descriptor) => {
+          const uid = descriptor?.userId;
+          if (uid && typeof root?.querySelector === 'function') {
+            const safeUid = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+              ? CSS.escape(uid)
+              : String(uid).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+            const rowControl = root.querySelector(`[data-subscription-select="${safeUid}"]`)
+              || root.querySelector(`[data-user-id="${safeUid}"]:not(:disabled)`);
+            if (rowControl) return rowControl;
+          }
+          return root?.querySelector?.('button:not(:disabled), select:not(:disabled)')
+            || document.getElementById('user-search')
+            || document.getElementById('subscription-filter');
+        }
+      });
+    } else {
+      updateBody();
+    }
 
     lucide.createIcons({ attrs:{ 'aria-hidden':'true' } });
   },

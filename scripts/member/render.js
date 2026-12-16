@@ -16,11 +16,18 @@ function render(){
   // Keep the shared status node alive when replacing a screen's markup.
   if (mainContent.contains(toastEl)) document.body.append(toastEl);
   mainContent.classList.toggle('has-class-details', screen === 'classDetails');
-  mainContent.innerHTML = `<div class="max-w-md mx-auto">${content}</div>`;
-  mainContent.querySelector('.class-detail-feedback')?.append(toastEl);
+  const replaceMarkup = () => {
+    mainContent.innerHTML = `<div class="max-w-md mx-auto">${content}</div>`;
+    mainContent.querySelector('.class-detail-feedback')?.append(toastEl);
+    lucide.createIcons();
+    syncBookingActionButtons();
+  };
+  if (typeof window !== 'undefined' && window.madnessA11y?.withPreservedFocus) {
+    window.madnessA11y.withPreservedFocus(mainContent, replaceMarkup, { fallback: mainContent });
+  } else {
+    replaceMarkup();
+  }
   updateNavButtons();
-  lucide.createIcons();
-  syncBookingActionButtons();
 
   const btn = document.getElementById('enablePush');
   if (btn){

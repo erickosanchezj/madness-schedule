@@ -254,8 +254,30 @@ Object.assign(AdminPanel, {
       if (idx !== -1) this.state.userSearchResults[idx] = freshDoc;
       const card = btn.closest('.p-4');
       if (card){
-        card.outerHTML = this.userCardHTML(freshDoc, idx === -1 ? 0 : idx);
-        this.wireUserCardButtons();
+        const container = card.parentElement || document.getElementById('user-details-container');
+        const pruneButtonsBefore = [...card.querySelectorAll('.prune-token-btn')];
+        const prunedIndex = pruneButtonsBefore.indexOf(btn);
+        const replaceCard = () => {
+          card.outerHTML = this.userCardHTML(freshDoc, idx === -1 ? 0 : idx);
+          this.wireUserCardButtons();
+        };
+        if (typeof window !== 'undefined' && window.madnessA11y?.withPreservedFocus) {
+          window.madnessA11y.withPreservedFocus(card, replaceCard, {
+            root: container || document,
+            restoreIfBlurred: true,
+            fallback: (root) => {
+              const scope = root || document;
+              const nextPrunes = [...scope.querySelectorAll('.prune-token-btn')].filter(el => !el.disabled);
+              if (nextPrunes.length) {
+                return nextPrunes[Math.min(Math.max(prunedIndex, 0), nextPrunes.length - 1)];
+              }
+              return scope.querySelector('[data-action="set-three-strikes"]:not(:disabled)')
+                || document.getElementById('user-details-container');
+            }
+          });
+        } else {
+          replaceCard();
+        }
       }
     }catch(e){
       this.showToast({ title:'No se pudo eliminar', message:e.message, variant:'error' });

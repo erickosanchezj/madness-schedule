@@ -53,7 +53,7 @@ document.querySelector('[data-view="subscriptions"]').outerHTML = `
             </table>
           </div>
 
-          <div id="subscription-loading" class="text-center py-8 text-zinc-400 hidden">
+          <div id="subscription-loading" role="status" aria-live="polite" class="text-center py-8 text-zinc-400 hidden">
             Cargando usuarios…
           </div>
         </div>

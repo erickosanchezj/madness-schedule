@@ -33,6 +33,7 @@ function startAuthGate(){
       state.currentUser = user;
       authContainer.style.display = 'none';
       appContainer.style.display = 'flex';
+      document.querySelector?.('.skip-link')?.setAttribute('href', '#main-content');
 
       // Push setup is independent of agenda loading; it registers the SW when needed.
       void ensureFreshFcmToken(user.uid).then(() => {
@@ -63,6 +64,7 @@ function startAuthGate(){
       detachListeners();
       appContainer.style.display = 'none';
       authContainer.style.display = 'flex';
+      document.querySelector?.('.skip-link')?.setAttribute('href', '#auth-container');
       renderAuthScreen();
     }
     loadingSpinner.classList.add('hidden');
