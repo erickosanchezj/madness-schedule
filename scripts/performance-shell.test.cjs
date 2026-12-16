@@ -171,6 +171,7 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
     ['madness-shell-old', new Map([['/', { body: 'old', ok: true, type: 'basic', clone() { return this; } }]])],
   ]);
 
+  let putHook = null;
   const makeCache = (name) => {
     if (!cacheStore.has(name)) cacheStore.set(name, new Map());
     const bucket = cacheStore.get(name);
@@ -184,6 +185,7 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
       },
       async put(req, res) {
         const key = typeof req === 'string' ? req : new URL(req.url).pathname + new URL(req.url).search;
+        if (putHook) await putHook(key, res);
         bucket.set(key, res);
       },
     };
@@ -267,7 +269,10 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
     assert.equal(intercepted, false, `Must bypass ${request.method} ${request.url}`);
   }
 
-  // 4. Stale-while-revalidate serves cached static asset immediately and refreshes in background
+  // 4. Stale-while-revalidate serves cached static asset immediately and keeps slow cache.put in event.waitUntil
+  let releasePut;
+  let waitSettled = false;
+  putHook = () => new Promise((resolve) => { releasePut = resolve; });
   let swrResponse;
   const bgWaits = [];
   listeners.get('fetch')({
@@ -277,13 +282,42 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
   });
   const firstRes = await swrResponse;
   assert.equal(firstRes.body, 'cached:/styles/app.css?v=20261119-clean');
-  await Promise.all(bgWaits);
+  const swrDone = Promise.all(bgWaits).then(() => { waitSettled = true; });
+  await tick();
+  assert.equal(waitSettled, false, 'event.waitUntil must wait for cache.put to complete');
+  releasePut();
+  await swrDone;
   assert.equal(
     cacheStore.get('madness-shell-v1').get('/styles/app.css?v=20261119-clean').body,
     'network:https://madness.chinito.cc/styles/app.css?v=20261119-clean'
   );
 
-  // 5. Navigation uses network-first and falls back to cached /index.html offline
+  // 5. Cache-miss asset and online navigation keep cache.put in event.waitUntil and survive storage errors
+  putHook = async () => { throw new Error('QuotaExceededError'); };
+  let missRes;
+  const missWaits = [];
+  listeners.get('fetch')({
+    request: { method: 'GET', url: 'https://madness.chinito.cc/images/new.png', mode: 'no-cors' },
+    respondWith: (p) => { missRes = p; },
+    waitUntil: (p) => missWaits.push(p),
+  });
+  assert.equal((await missRes).body, 'network:https://madness.chinito.cc/images/new.png');
+  assert.equal(missWaits.length, 1);
+  await Promise.all(missWaits);
+
+  let navOnlineRes;
+  const navWaits = [];
+  listeners.get('fetch')({
+    request: { method: 'GET', url: 'https://madness.chinito.cc/', mode: 'navigate' },
+    respondWith: (p) => { navOnlineRes = p; },
+    waitUntil: (p) => navWaits.push(p),
+  });
+  assert.equal((await navOnlineRes).body, 'network:https://madness.chinito.cc/');
+  assert.equal(navWaits.length, 1);
+  await Promise.all(navWaits);
+  putHook = null;
+
+  // 6. Navigation uses network-first and falls back to cached /index.html offline
   fetchImpl = async () => { throw new Error('offline'); };
   let navResponse;
   listeners.get('fetch')({
@@ -293,7 +327,7 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
   });
   assert.equal((await navResponse).body, 'cached:/index.html');
 
-  // 6. Push notification click navigation remains intact
+  // 7. Push notification click navigation remains intact
   waitPromises.length = 0;
   listeners.get('notificationclick')({
     notification: { close() {}, data: { classId: 'cls-42' } },

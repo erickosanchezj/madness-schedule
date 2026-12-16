@@ -148,6 +148,10 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Guarda una respuesta válida en caché sin romper la respuesta de red si falla el almacenamiento
+const putInCache = (cache, request, response) =>
+  cache.put(request, response).catch((err) => log("Cache write warning:", err));
+
 // Intercepta solo GET del mismo origen; deja pasar APIs externas (Firebase, Turnstile, GA) y mutaciones
 self.addEventListener("fetch", (event) => {
   const { request } = event;
@@ -164,7 +168,7 @@ self.addEventListener("fetch", (event) => {
       try {
         const networkResponse = await fetch(request);
         if (networkResponse && networkResponse.ok && networkResponse.type === "basic") {
-          cache.put(request, networkResponse.clone());
+          event.waitUntil(putInCache(cache, request, networkResponse.clone()));
         }
         return networkResponse;
       } catch {
@@ -183,21 +187,23 @@ self.addEventListener("fetch", (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(SHELL_CACHE);
     const cached = await cache.match(request);
+    let cacheWritePromise = Promise.resolve();
     const networkPromise = fetch(request)
       .then((networkResponse) => {
         if (networkResponse && networkResponse.ok && networkResponse.type === "basic") {
-          cache.put(request, networkResponse.clone());
+          cacheWritePromise = putInCache(cache, request, networkResponse.clone());
         }
         return networkResponse;
       })
       .catch(() => null);
 
     if (cached) {
-      event.waitUntil(networkPromise);
+      event.waitUntil(networkPromise.then(() => cacheWritePromise));
       return cached;
     }
 
     const networkResponse = await networkPromise;
+    event.waitUntil(cacheWritePromise);
     return networkResponse || Response.error();
   })());
 });
