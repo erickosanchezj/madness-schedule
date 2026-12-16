@@ -44,11 +44,15 @@ exports.onUserUnlockNotification = onDocumentUpdated(
       }
     });
 
+    const userId = event.params?.userId;
     await Promise.all([
-      pruneMultipleTokensInUsers(invalidTokens),
+      pruneMultipleTokensInUsers(
+        invalidTokens,
+        userId ? { tokensByUser: { [userId]: invalidTokens } } : undefined
+      ),
       db.collection('notifications').add({
         type: 'account_unlocked',
-        userId: event.params?.userId,
+        userId,
         userName: after.displayName || after.email || '', // admin list skips the user read
         sentAt: admin.firestore.FieldValue.serverTimestamp(),
         tokensUsed: [...tokens],

@@ -195,7 +195,7 @@ Object.assign(AdminPanel, {
     try{
       if (this.auth.currentUser) await this.auth.currentUser.getIdToken(true);
       const send = this.functions.httpsCallable('sendDirectNotification');
-      const result = await send({ token, title, body });
+      const result = await send({ token, title, body, userId: uid });
 
       if (result.data?.success){
         this.showToast({ title:'Notificación enviada', message:'Dispositivo notificado' });

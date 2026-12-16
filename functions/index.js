@@ -143,10 +143,11 @@ exports.sendDirectNotification = onCall({ region: "us-central1" }, async (reques
   if (!auth) throw new HttpsError("unauthenticated", "Auth required.");
   if (auth.token?.admin !== true) throw new HttpsError("permission-denied", "Admins only.");
 
-  const { token, title, body } = request.data || {};
+  const { token, title, body, userId } = request.data || {};
   if (!token || !title || !body) {
     throw new HttpsError("invalid-argument", "Missing token/title/body.");
   }
+  const targetUserId = typeof userId === "string" ? userId.trim() : "";
 
   try {
     const messageId = await admin.messaging().send({
@@ -164,7 +165,10 @@ exports.sendDirectNotification = onCall({ region: "us-central1" }, async (reques
       code === "messaging/registration-token-not-registered";
 
     if (isInvalid) {
-      const prune = await pruneTokenInUsers(token);
+      const prune = await pruneTokenInUsers(
+        token,
+        targetUserId ? { userId: targetUserId } : undefined
+      );
       throw new HttpsError(
         "failed-precondition",
         `FCM token is invalid/not registered; pruned=${prune.prunedDocs || 0}.`,

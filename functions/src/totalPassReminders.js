@@ -229,7 +229,7 @@ exports.sendTotalPassReminder = onTaskDispatched(
       notificationRecord.delayMinutes = parsedDelay;
     }
     await Promise.all([
-      pruneMultipleTokensInUsers(invalidTokens),
+      pruneMultipleTokensInUsers(invalidTokens, { userSnaps: [userSnap] }),
       db.collection('notifications').add(notificationRecord),
     ]);
   }

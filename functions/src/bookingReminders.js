@@ -86,10 +86,9 @@ async function sendAdminBookingNotification(booking, classData, bookingId) {
   const tokens = [];
   const adminTokenSummary = [];
   adminSnap.forEach((doc) => {
-    const tokenMap = doc.get('fcmTokens') || {};
-    const tokenList = Object.keys(tokenMap);
+    const tokenList = Object.keys(doc.get('fcmTokens') || {});
     adminTokenSummary.push({ adminId: doc.id, tokenCount: tokenList.length });
-    tokenList.forEach((token) => tokens.push(token));
+    tokens.push(...tokenList);
   });
   if (tokens.length === 0) {
     console.log('sendAdminBookingNotification: no admin tokens found.', adminTokenSummary);
@@ -150,7 +149,7 @@ async function sendAdminBookingNotification(booking, classData, bookingId) {
   };
 
   await Promise.all([
-    pruneMultipleTokensInUsers(invalidTokens),
+    pruneMultipleTokensInUsers(invalidTokens, { userSnaps: adminSnap.docs }),
     db.collection('notifications').add(notificationRecord),
   ]);
 }
@@ -293,7 +292,7 @@ exports.sendBookingReminder = onTaskDispatched(
     };
 
     await Promise.all([
-      pruneMultipleTokensInUsers(invalidTokens),
+      pruneMultipleTokensInUsers(invalidTokens, { userSnaps: [userSnap] }),
       db.collection('notifications').add(notificationRecord),
     ]);
   }
