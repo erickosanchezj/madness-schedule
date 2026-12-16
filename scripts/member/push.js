@@ -120,6 +120,13 @@ async function ensurePushPermissionAndToken(user){
   const reg = window._msgSW || await registerSW();
   const token = await messaging.getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
   if (!token) throw new Error('No se obtuvo token FCM');
+  // Wait for first-time user doc creation before writing fcmTokens on a new account.
+  if (typeof state !== 'undefined' && state?.profileReady && state.currentUser?.uid === user.uid) {
+    const profile = await state.profileReady;
+    if (!profile || state.currentUser?.uid !== user.uid) {
+      throw new Error('No se pudo configurar tu perfil');
+    }
+  }
   const prev = localStorage.getItem(LS_KEY);
   await saveToken(user.uid, token, prev);
   listenForegroundMessages();

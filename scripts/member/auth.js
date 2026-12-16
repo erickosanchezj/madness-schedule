@@ -39,6 +39,7 @@ function startAuthGate(){
         }
         return existingData;
       })();
+      state.profileReady = profileReady;
 
       // Chain push setup after profile bootstrap so new accounts never write fcmTokens before doc creation.
       void profileReady.then(existingData => {
@@ -73,6 +74,7 @@ function startAuthGate(){
       scheduleRender();
     } else {
       state.currentUser = null;
+      state.profileReady = null;
       detachListeners();
       appContainer.style.display = 'none';
       authContainer.style.display = 'flex';
