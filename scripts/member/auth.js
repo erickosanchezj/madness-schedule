@@ -62,8 +62,8 @@ function startAuthGate(){
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') refreshAgendaListenersOnResume();
         });
-        window.addEventListener('pageshow', refreshAgendaListenersOnResume);
-        window.addEventListener('focus', refreshAgendaListenersOnResume);
+        window.addEventListener('pageshow', () => refreshAgendaListenersOnResume());
+        window.addEventListener('focus', () => refreshAgendaListenersOnResume());
         resumeRefreshHandlersAttached = true;
       }
 

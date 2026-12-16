@@ -57,7 +57,7 @@ const app = {
     // Perfil should not start agenda reads, but it also should not detach them.
     if (AGENDA_SCREENS.includes(screen)) {
       if (pendingAgendaResumeRefresh) {
-        refreshAgendaListenersOnResume(true);
+        refreshAgendaListenersOnResume(false);
       } else {
         attachAgendaListeners();
       }
