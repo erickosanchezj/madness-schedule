@@ -15,18 +15,34 @@
     </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
-    <script src="./scripts/member/viewport.js?v=20261112-native-viewport"></script>
+    <!-- Inlined from scripts/member/viewport.js to avoid a blocking round trip before first paint. -->
+    <script>
+      (() => {
+        if (navigator.standalone !== true || !/iPhone|iPod/.test(navigator.userAgent)) return;
+        const root = document.documentElement;
+        root.dataset.iosStandalone = '';
+        const { width, height } = window.screen;
+        const hasHomeIndicator = Math.max(width, height) / Math.min(width, height) >= 2;
+        const updateInset = () => {
+          const landscape = window.matchMedia('(orientation: landscape)').matches;
+          const inset = hasHomeIndicator ? (landscape ? 21 : 34) : 0;
+          root.style.setProperty('--ios-home-inset', `${inset}px`);
+        };
+        updateInset();
+        window.addEventListener('resize', updateInset);
+        window.addEventListener('pageshow', updateInset);
+      })();
+    </script>
     <title>Madness - Reserva de Clases</title>
     <meta name="description" content="Madness: horarios, reservas y gestión de clases de entrenamiento.">
 
     <!-- Tailwind + Lucide + Fuente -->
     <link rel="stylesheet" href="./styles/tailwind.css?v=3.4.17">
-    <script src="https://unpkg.com/lucide@1.60.0/dist/umd/lucide.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.5/dist/purify.min.js"></script>
+    <script src="https://unpkg.com/lucide@1.60.0/dist/umd/lucide.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.5/dist/purify.min.js" defer></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Archivo+Black&display=swap" rel="stylesheet">
-    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 
     <!-- PWA -->
     <link rel="manifest" href="./manifest.json">
@@ -39,6 +55,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <link rel="apple-touch-icon" href="./images/icon-192x192.png">
 
+    <link rel="stylesheet" href="./styles/tokens.css?v=20261024-shell">
     <link rel="stylesheet" href="./styles/app.css?v=20261119-clean">
     <link rel="stylesheet" href="./styles/member-shell.css?v=20261119-clean">
     <link rel="stylesheet" href="./styles/madness-theme.css?v=20261119-clean">
@@ -58,7 +75,7 @@
     <div id="app-container" class="h-screen flex-col overflow-hidden bg-zinc-900 hidden">
       <div class="app-stage">
         <div id="agenda-background" class="member-brand-dock" aria-hidden="true" hidden>
-          <img src="images/madness-cross-training-logo.png?v=20261112-v2" alt="" class="member-brand-logo" decoding="async" width="1200" height="300">
+          <img src="./images/madness-cross-training-logo.png?v=20261112-v2" alt="" class="member-brand-logo" loading="lazy" decoding="async" width="1200" height="300">
         </div>
         <main tabindex="-1" id="main-content" class="overflow-y-auto no-scrollbar"></main>
       </div>
@@ -98,7 +115,7 @@
           <span>Comunidad Madness <small id="feedback-seconds">5 s</small></span>
           <button type="button" class="feedback-close" aria-label="Cerrar anuncio"><i data-lucide="x" aria-hidden="true"></i></button>
         </header>
-        <img class="feedback-logo" src="./images/madness-cross-training-logo.png" alt="Madness Cross Training" width="1200" height="300">
+        <img class="feedback-logo" src="./images/madness-cross-training-logo.png?v=20261112-v2" alt="Madness Cross Training" loading="lazy" decoding="async" width="1200" height="300">
         <div id="feedback-copy" class="feedback-story-copy">
           <p class="feedback-eyebrow">El reto es contigo</p>
           <h2 id="feedback-title">Tu voz nos<br>hace <span>más fuertes.</span></h2>
@@ -134,28 +151,28 @@
     <div id="toast" role="status" tabindex="0" class="fixed bottom-4 left-1/2 -translate-x-1/2 transform bg-zinc-800 text-white px-4 py-2 rounded-lg shadow-lg opacity-0 transition-opacity z-[100]"></div>
 
     <!-- Firebase SDKs (compat) — v10.12.5 para alinear con el SW -->
-    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-messaging-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-functions-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js" defer></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js" defer></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js" defer></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-messaging-compat.js" defer></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-functions-compat.js" defer></script>
 
     <!-- Member app: plain scripts sharing one global scope, loaded in order after the Firebase SDK. -->
-    <script src="./scripts/member/firebase.js"></script>
-    <script src="./scripts/member/helpers.js?v=20261215-webp"></script>
-    <script src="./scripts/member/state.js?v=20261119-hp"></script>
-    <script src="./scripts/member/listeners.js?v=20261119-hp"></script>
-    <script src="./scripts/member/push.js"></script>
-    <script src="./scripts/member/auth.js"></script>
-    <script src="./scripts/member/render.js?v=20261215-booking"></script>
-    <script src="./scripts/member/screens/class-helpers.js?v=20261119-unslop"></script>
-    <script src="./scripts/member/screens/agenda.js?v=20261119-unslop"></script>
-    <script src="./scripts/member/screens/history.js?v=20261119-unslop"></script>
-    <script src="./scripts/member/screens/profile.js?v=20261119-unslop"></script>
-    <script src="./scripts/member/screens/class-details.js?v=20261119-unslop"></script>
-    <script src="./scripts/member/actions.js?v=20261215-booking"></script>
-    <script src="./scripts/member/interactions.js?v=20261215-booking"></script>
-    <script src="./scripts/member/modal.js"></script>
-    <script src="./scripts/member/main.js"></script>
+    <script src="./scripts/member/firebase.js" defer></script>
+    <script src="./scripts/member/helpers.js?v=20261215-webp" defer></script>
+    <script src="./scripts/member/state.js?v=20261119-hp" defer></script>
+    <script src="./scripts/member/listeners.js?v=20261119-hp" defer></script>
+    <script src="./scripts/member/push.js" defer></script>
+    <script src="./scripts/member/auth.js" defer></script>
+    <script src="./scripts/member/render.js?v=20261215-booking" defer></script>
+    <script src="./scripts/member/screens/class-helpers.js?v=20261119-unslop" defer></script>
+    <script src="./scripts/member/screens/agenda.js?v=20261119-unslop" defer></script>
+    <script src="./scripts/member/screens/history.js?v=20261119-unslop" defer></script>
+    <script src="./scripts/member/screens/profile.js?v=20261119-unslop" defer></script>
+    <script src="./scripts/member/screens/class-details.js?v=20261119-unslop" defer></script>
+    <script src="./scripts/member/actions.js?v=20261215-booking" defer></script>
+    <script src="./scripts/member/interactions.js?v=20261215-booking" defer></script>
+    <script src="./scripts/member/modal.js" defer></script>
+    <script src="./scripts/member/main.js" defer></script>
   </body>
 </html>

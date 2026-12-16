@@ -91,6 +91,40 @@ function startAuthGate(){
 // ---- Auth gate
 
 // ---- UI (auth / render / acciones) — *tu lógica original con mínimos cambios* ----
+const TURNSTILE_SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+let turnstileScriptPromise = null;
+
+// Loads Turnstile only when the sign-in screen mounts so signed-in members skip it completely.
+function loadTurnstileScript() {
+  if (window.turnstile?.render) return Promise.resolve(window.turnstile);
+  if (turnstileScriptPromise) return turnstileScriptPromise;
+  const existing = document.querySelector?.(`script[src="${TURNSTILE_SCRIPT_SRC}"]`);
+  if (existing) {
+    turnstileScriptPromise = new Promise((resolve, reject) => {
+      existing.addEventListener('load', () => resolve(window.turnstile), { once: true });
+      existing.addEventListener('error', (err) => {
+        turnstileScriptPromise = null;
+        reject(err);
+      }, { once: true });
+    });
+    return turnstileScriptPromise;
+  }
+  turnstileScriptPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = TURNSTILE_SCRIPT_SRC;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve(window.turnstile);
+    script.onerror = (err) => {
+      turnstileScriptPromise = null;
+      script.remove?.();
+      reject(err);
+    };
+    (document.head || document.documentElement).appendChild(script);
+  });
+  return turnstileScriptPromise;
+}
+
 function renderAuthScreen(isLogin=true){
   authContainer.innerHTML = `
     <div class="auth-panel w-full max-w-md mx-auto">
@@ -122,8 +156,10 @@ function renderAuthScreen(isLogin=true){
 
     const enableAuthButton = () => { authButton.disabled = false; };
 
+    let aborted = false;
     const renderTurnstileWhenReady = () => {
-      if (!widgetContainer || widgetContainer.dataset.rendered === '1'){
+      if (aborted || !widgetContainer || widgetContainer.isConnected === false) return;
+      if (widgetContainer.dataset.rendered === '1'){
         enableAuthButton();
         return;
       }
@@ -142,7 +178,14 @@ function renderAuthScreen(isLogin=true){
       setTimeout(renderTurnstileWhenReady, 250);
     };
 
-    renderTurnstileWhenReady();
+    if (widgetContainer) {
+      void loadTurnstileScript()
+        .then(() => renderTurnstileWhenReady())
+        .catch(() => { aborted = true; });
+      renderTurnstileWhenReady();
+    } else {
+      enableAuthButton();
+    }
 
     authButton.onclick = () => app.handleAuth(isLogin);
     document.getElementById('auth-toggle').onclick = (e)=>{ e.preventDefault(); renderAuthScreen(!isLogin); };
