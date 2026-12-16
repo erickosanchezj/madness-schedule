@@ -51,7 +51,7 @@
         <input type="password" id="password-input" aria-label="Contraseña de administrador" class="w-full bg-zinc-700 text-white p-3 rounded-md mb-4" placeholder="Contraseña" autocomplete="current-password">
         <div class="cf-turnstile mb-4" data-sitekey="0x4AAAAAABwCDMFGoF_Z-wjY"></div>
         <button id="login-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-md">Entrar</button>
-        <p id="error-message" class="text-rose-400 text-center mt-4 hidden"></p>
+        <p id="error-message" role="alert" aria-atomic="true" class="text-rose-400 text-center mt-4 hidden"></p>
       </div>
     </div>
 
@@ -128,7 +128,7 @@
                 <div>
                   <label for="daily-message-text" class="block text-sm font-medium text-zinc-300 mb-2">Mensaje para los alumnos</label>
                   <textarea id="daily-message-text" class="w-full bg-zinc-700 text-white p-3 rounded-md h-28" placeholder="Ej: Está lloviendo hoy, maneja con cuidado." required></textarea>
-                  <p id="daily-message-form-status" class="text-xs text-indigo-300 mt-2 hidden"></p>
+                  <p id="daily-message-form-status" role="status" aria-live="polite" class="text-xs text-indigo-300 mt-2 hidden"></p>
                 </div>
                 <div>
                   <label for="daily-message-expires" class="block text-sm font-medium text-zinc-300 mb-2">Ocultar después del (opcional)</label>

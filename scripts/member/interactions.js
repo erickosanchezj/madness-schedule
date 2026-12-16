@@ -42,6 +42,15 @@ function handleInteraction(e){
   const { action, screen, filter, classId } = target.dataset;
   switch(action){
     case 'retry-agenda': refreshAgendaListenersOnResume(true); break;
+    case 'scroll-to-schedule': {
+      const scheduleHeader = document.getElementById('horario');
+      if (scheduleHeader) {
+        scheduleHeader.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        scheduleHeader.setAttribute('tabindex', '-1');
+        try { scheduleHeader.focus({ preventScroll: true }); } catch { scheduleHeader.focus(); }
+      }
+      break;
+    }
     case 'navigate': app.navigateTo(screen); break;
     case 'navigate-details': app.navigateTo('classDetails',{classId}); break;
     case 'set-filter': app.setScheduleFilter(filter); break;

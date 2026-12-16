@@ -117,11 +117,12 @@
     </dialog>
 
     <!-- Auth -->
-    <div id="auth-container" class="h-screen flex-col p-8 justify-center bg-zinc-900 hidden"></div>
+    <main id="auth-container" tabindex="-1" class="h-screen flex-col p-8 justify-center bg-zinc-900 hidden"></main>
 
     <!-- Loading -->
-    <div id="loading-spinner" class="fixed inset-0 bg-zinc-900 flex items-center justify-center z-50">
-      <div class="spinner animate-spin rounded-full h-16 w-16 border-4 border-zinc-700"></div>
+    <div id="loading-spinner" role="status" aria-live="polite" class="fixed inset-0 bg-zinc-900 flex items-center justify-center z-50">
+      <div class="spinner animate-spin rounded-full h-16 w-16 border-4 border-zinc-700" aria-hidden="true"></div>
+      <span class="sr-only">Cargando…</span>
     </div>
 
     <!-- Modal -->

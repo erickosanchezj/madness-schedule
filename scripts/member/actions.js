@@ -56,6 +56,9 @@ const app = {
     // Short viewports (<=480px height / 400% zoom) scroll on the document instead of #main-content.
     if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
     if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+    if (typeof mainContent.focus === 'function') {
+      try { mainContent.focus({ preventScroll: true }); } catch { mainContent.focus(); }
+    }
   },
   setScheduleFilter: (filter)=>{ state.scheduleFilter=filter; render(); },
   confirmBooking: async (classId)=>{

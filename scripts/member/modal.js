@@ -4,6 +4,7 @@
 // RELEVANT FILES: scripts/member/main.js, scripts/member/actions.js, scripts/member/interactions.js
 
 let modalReturnFocus;
+let modalReturnDescriptor = null;
 const genericModal = document.getElementById('generic-modal');
 const modalContent = document.getElementById('modal-content');
 
@@ -45,24 +46,48 @@ function showModal({success, title, message, buttons}){
   }
 
   modalReturnFocus = document.activeElement;
+  modalReturnDescriptor = (typeof window !== 'undefined' && window.madnessA11y?.captureFocusDescriptor?.(modalReturnFocus)) || null;
   genericModal.classList.remove('hidden');
   if (!genericModal.open) genericModal.showModal();
-  appContainer.inert = true;
-  authContainer.inert = true;
+  if (typeof HTMLElement !== 'undefined' && 'inert' in HTMLElement.prototype) {
+    appContainer.inert = true;
+    authContainer.inert = true;
+  }
   requestAnimationFrame(()=>modalContent.querySelector('button')?.focus());
   setTimeout(()=>modalContent.classList.remove('scale-95','opacity-0'),10);
   lucide.createIcons();
 }
 function hideModal(){
-  appContainer.inert = false;
-  authContainer.inert = false;
+  const spinnerVisible = typeof loadingSpinner !== 'undefined' && loadingSpinner && !loadingSpinner.classList.contains('hidden');
+  if (!spinnerVisible && typeof HTMLElement !== 'undefined' && 'inert' in HTMLElement.prototype) {
+    appContainer.inert = false;
+    authContainer.inert = false;
+  }
+  const leavingClassDetails = state.currentScreen === 'classDetails';
+  const returnEl = modalReturnFocus;
+  const returnDescriptor = modalReturnDescriptor
+    || (typeof window !== 'undefined' && window.madnessA11y?.captureFocusDescriptor?.(returnEl))
+    || null;
+  modalReturnFocus = null;
+  modalReturnDescriptor = null;
   modalContent.classList.add('scale-95','opacity-0');
   setTimeout(()=>{
     genericModal.classList.add('hidden');
     genericModal.close();
-    app.navigateTo(state.currentScreen==='classDetails'?'agenda':state.currentScreen);
-    if (modalReturnFocus?.isConnected) modalReturnFocus.focus();
-    else mainContent.focus();
+    app.navigateTo(leavingClassDetails ? 'agenda' : state.currentScreen);
+    if (leavingClassDetails) {
+      if (typeof mainContent.focus === 'function') {
+        try { mainContent.focus({ preventScroll: true }); } catch { mainContent.focus(); }
+      }
+      return;
+    }
+    if (returnEl?.isConnected && typeof returnEl.focus === 'function') {
+      returnEl.focus();
+    } else if (!(typeof window !== 'undefined' && window.madnessA11y?.restoreFocusDescriptor?.(returnDescriptor, document))) {
+      if (typeof mainContent.focus === 'function') {
+        try { mainContent.focus({ preventScroll: true }); } catch { mainContent.focus(); }
+      }
+    }
   },200);
 }
 function updateNavButtons(){
