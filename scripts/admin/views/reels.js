@@ -84,10 +84,10 @@ document.querySelector('[data-view="reels"]').outerHTML = `
             <button type="button" data-preview-size="medium" aria-pressed="true">Mediano</button>
             <button type="button" data-preview-size="large" aria-pressed="false">Grande</button>
           </div>
-          <button type="button" id="reel-play-btn" class="bg-zinc-600 hover:bg-zinc-700 text-white font-bold py-2 px-4 rounded-md">▶ Reproducir activos</button>
+          <button type="button" id="reel-play-btn" aria-pressed="false" class="bg-zinc-600 hover:bg-zinc-700 text-white font-bold py-2 px-4 rounded-md"><span aria-hidden="true">▶</span> Reproducir activos</button>
         </div>
         <!-- Same classes as the member story (styles/member-feedback.css), inside a phone-sized frame. -->
-        <div class="admin-reel-phone" aria-label="Vista previa del reel">
+        <div class="admin-reel-phone" role="region" aria-label="Vista previa del reel">
           <div id="reel-preview-content" class="feedback-story-content">
             <div id="reel-preview-steps" class="feedback-steps" aria-hidden="true"></div>
             <header class="feedback-story-header">
