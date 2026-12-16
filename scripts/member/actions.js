@@ -53,6 +53,9 @@ const app = {
     }
     render();
     mainContent.scrollTop = 0;
+    // Short viewports (<=480px height / 400% zoom) scroll on the document instead of #main-content.
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+    if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
   },
   setScheduleFilter: (filter)=>{ state.scheduleFilter=filter; render(); },
   confirmBooking: async (classId)=>{

@@ -93,7 +93,7 @@ function renderAuthScreen(isLogin=true){
       <button id="auth-button" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-md mt-6">${isLogin ? 'Iniciar Sesión' : 'Registrarse'}</button>
       <p class="text-center text-zinc-400 mt-6">
         ${isLogin ? '¿No tienes cuenta?' : '¿Ya tienes cuenta?'}
-        <a id="auth-toggle" href="#" class="font-semibold text-indigo-400 hover:underline">${isLogin ? 'Regístrate' : 'Inicia Sesión'}</a>
+        <button type="button" id="auth-toggle" class="font-semibold text-indigo-400 hover:underline bg-transparent border-0 p-0 cursor-pointer">${isLogin ? 'Regístrate' : 'Inicia Sesión'}</button>
       </p>
     </div>`;
   

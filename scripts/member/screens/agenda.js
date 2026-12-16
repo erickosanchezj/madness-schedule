@@ -112,7 +112,7 @@ function agendaScheduleHTML(dataError){
     const hhmm = timeFmt.format(start);
     return `
       <button type="button" data-action="navigate-details" data-class-id="${DOMPurify.sanitize(cls.id)}"
-        class="schedule-row${status.tone === 'mine' ? ' is-booked' : ''}" aria-label="${name} a las ${hhmm}. ${status.text}">
+        class="schedule-row${status.tone === 'mine' ? ' is-booked' : ''}">
         <time class="schedule-time">${hhmm}</time>
         <span class="schedule-card">
           <img src="${coverHelper.forClass(cls)}" alt="" loading="lazy" decoding="async">
