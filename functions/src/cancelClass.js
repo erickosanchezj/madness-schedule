@@ -83,7 +83,7 @@ async function cancelClass(request) {
       const invalid = result.responses
         .map((r, i) => (!r.success && INVALID_TOKEN_CODES.has(r.error?.errorInfo?.code || r.error?.code || '') ? tokens[i] : null))
         .filter(Boolean);
-      if (invalid.length) await pruneMultipleTokensInUsers(invalid);
+      if (invalid.length) await pruneMultipleTokensInUsers(invalid, { userSnaps });
     } catch (err) {
       console.error('cancelClass: push failed', err);
       pushError = true;

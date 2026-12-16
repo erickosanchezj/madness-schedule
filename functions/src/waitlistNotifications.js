@@ -168,7 +168,7 @@ async function processWaitlistNotification(entry) {
 
   // Logging and token cleanup do not gate the independent hold writes.
   await Promise.all([
-    pruneMultipleTokensInUsers(invalidTokens),
+    pruneMultipleTokensInUsers(invalidTokens, { userSnaps: [userSnap] }),
     db.collection('notifications').add(notificationRecord),
     db.collection('waitlists').doc(id).set(
       {

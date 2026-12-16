@@ -8,34 +8,115 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-// Loads the helper with a fake firebase-admin that records batch writes.
-function loadPrune(users) {
+class FakeFieldPath {
+  constructor(...segments) { this.segments = segments; }
+}
+
+function makeFakeFirestore(users, { failOnCommit = false } = {}) {
+  const userMap = new Map(users.map(u => [u.id, u]));
   const writes = [];
+  const queries = [];
+  const docReads = [];
+  let commits = 0;
   const DELETE = '<delete>';
-  const db = {
-    collection: () => ({ get: async () => ({ empty: !users.length, docs: users.map(u => ({ ref: { id: u.id }, get: k => u[k] })) }) }),
-    batch: () => ({ set: (ref, data, opts) => writes.push({ id: ref.id, data: JSON.parse(JSON.stringify(data)), opts }), commit: async () => {} }),
+
+  const snapOf = id => {
+    const u = userMap.get(id);
+    return { id, exists: Boolean(u), ref: { id }, data: () => u, get: k => u?.[k] };
   };
-  const admin = { firestore: Object.assign(() => db, { FieldValue: { delete: () => DELETE } }) };
-  const filename = path.resolve(__dirname, '../functions/lib/pruneTokenInUsers.js');
+
+  const db = {
+    collection: name => ({
+      // Regression guard: token pruning must NEVER scan the entire users collection.
+      get: async () => {
+        if (name === 'users') throw new Error('FORBIDDEN: full users collection scan');
+        return { empty: true, docs: [] };
+      },
+      doc: id => ({
+        id,
+        get: async () => { if (name === 'users') docReads.push(id); return snapOf(id); },
+        set: async () => {},
+      }),
+      where: (field, op, value) => {
+        const exec = (selected) => {
+          queries.push({ collection: name, field, op, value, selected });
+          let matched = [];
+          if (name === 'users' && field instanceof FakeFieldPath && field.segments[0] === 'fcmTokens') {
+            const token = field.segments[1];
+            matched = users.filter(u => op === '!=' && value === null ? u.fcmTokens?.[token] != null : false);
+          } else if (name === 'users' && field === 'admin' && op === '==' && value === true) {
+            matched = users.filter(u => u.admin === true);
+          }
+          const docs = matched.map(u => snapOf(u.id));
+          return { empty: !docs.length, docs, forEach: cb => docs.forEach(cb) };
+        };
+        return {
+          select: (...fields) => ({ get: async () => exec(fields) }),
+          get: async () => exec(null),
+        };
+      },
+      add: async () => {},
+    }),
+    batch: () => ({
+      set: (ref, data, opts) => writes.push({
+        id: ref.id,
+        data: JSON.parse(JSON.stringify(data)),
+        opts: opts ? JSON.parse(JSON.stringify(opts)) : opts,
+      }),
+      delete: () => {},
+      commit: async () => {
+        if (failOnCommit) throw new Error('batch commit failed');
+        commits += 1;
+      },
+    }),
+  };
+
+  const admin = {
+    firestore: Object.assign(() => db, {
+      FieldPath: FakeFieldPath,
+      FieldValue: { delete: () => DELETE, serverTimestamp: () => 'now' },
+      Timestamp: { fromMillis: n => n, fromDate: d => ({ toDate: () => d }), now: () => ({ toDate: () => new Date() }) },
+    }),
+  };
+
+  return { db, admin, writes, queries, docReads, snapOf, DELETE, getCommits: () => commits };
+}
+
+function loadModule(relPath, mocks) {
+  const filename = path.resolve(__dirname, '..', relPath);
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
-    module, exports: module.exports, console: { error() {} },
-    require: name => { if (name !== 'firebase-admin') throw new Error(name); return admin; },
+    module, exports: module.exports, console: { log() {}, warn() {}, error() {} },
+    require: name => {
+      if (!(name in mocks)) throw new Error(`Unexpected dependency: ${name}`);
+      return mocks[name];
+    },
   }, { filename });
-  return { ...module.exports, writes, DELETE };
+  return module.exports;
+}
+
+// Loads the helper with a fake firebase-admin that records queries, reads, and batch writes.
+function loadPrune(users, opts) {
+  const fake = makeFakeFirestore(users, opts);
+  const helper = loadModule('functions/lib/pruneTokenInUsers.js', { 'firebase-admin': fake.admin });
+  return { ...helper, ...fake };
 }
 
 const USERS = [
   { id: 'old-shape', fcmTokens: { 'bad:1': true, keep: true } },
-  { id: 'new-shape', fcmTokens: { 'bad:1': { userAgent: 'iPhone' } } },
+  { id: 'new-shape', fcmTokens: { 'bad:1': { userAgent: 'iPhone' }, 'bad:2': { userAgent: 'Web' } } },
   { id: 'other', fcmTokens: { keep: { userAgent: 'Android' } } },
 ];
 
 test('single-token prune removes the token in both stored shapes, as a nested merge', async () => {
-  const { pruneTokenInUsers, writes, DELETE } = loadPrune(USERS);
+  const { pruneTokenInUsers, writes, queries, docReads, DELETE } = loadPrune(USERS);
   const result = await pruneTokenInUsers('bad:1');
   assert.equal(result.prunedDocs, 2);
+  assert.equal(docReads.length, 0);
+  assert.equal(queries.length, 1);
+  assert.ok(queries[0].field instanceof FakeFieldPath);
+  assert.deepEqual(queries[0].field.segments, ['fcmTokens', 'bad:1']);
+  assert.deepEqual(queries[0].selected, []); // .select() fetches doc refs only
   assert.deepEqual(writes.map(w => w.id), ['old-shape', 'new-shape']);
   // A dotted key ("fcmTokens.bad:1") would be a literal field with set+merge; it must be nested.
   for (const w of writes) {
@@ -44,8 +125,168 @@ test('single-token prune removes the token in both stored shapes, as a nested me
   }
 });
 
-test('multi-token prune leaves users without bad tokens untouched', async () => {
-  const { pruneMultipleTokensInUsers, writes } = loadPrune(USERS);
+test('multi-token prune leaves users without bad tokens untouched and merges per doc', async () => {
+  const { pruneMultipleTokensInUsers, writes, queries, DELETE } = loadPrune(USERS);
   assert.equal((await pruneMultipleTokensInUsers(['nope'])).prunedDocs, 0);
   assert.equal(writes.length, 0);
+  const res = await pruneMultipleTokensInUsers(['bad:1', 'bad:2']);
+  assert.equal(res.prunedDocs, 2);
+  assert.equal(queries.length, 3);
+  const newShapeWrite = writes.find(w => w.id === 'new-shape');
+  assert.deepEqual(newShapeWrite.data, { fcmTokens: { 'bad:1': DELETE, 'bad:2': DELETE } });
+});
+
+test('targeted pruning with userSnaps and tokensByUser performs 0 reads and chunks 500 writes', async () => {
+  const { pruneMultipleTokensInUsers, writes, queries, docReads, snapOf, DELETE } = loadPrune(USERS);
+  const res = await pruneMultipleTokensInUsers(['bad:1'], { userSnaps: [snapOf('old-shape'), snapOf('other')] });
+  assert.equal(res.prunedDocs, 1);
+  assert.equal(queries.length, 0);
+  assert.equal(docReads.length, 0);
+  assert.deepEqual(writes, [{ id: 'old-shape', data: { fcmTokens: { 'bad:1': DELETE } }, opts: { merge: true } }]);
+
+  // 501 targeted users must commit in 2 batches (500 + 1) with 0 reads.
+  const many = loadPrune([]);
+  const tokensByUser = new Map(Array.from({ length: 501 }, (_, i) => [`u${i}`, [`t${i}`]]));
+  const chunkRes = await many.pruneMultipleTokensInUsers([], { tokensByUser });
+  assert.equal(chunkRes.prunedDocs, 501);
+  assert.equal(many.getCommits(), 2);
+  assert.equal(many.docReads.length, 0);
+  assert.equal(many.queries.length, 0);
+
+  // Batch commit failure returns { prunedDocs: 0, error } instead of throwing.
+  const failing = loadPrune(USERS, { failOnCommit: true });
+  const errRes = await failing.pruneMultipleTokensInUsers(['bad:1'], { tokensByUser: { 'old-shape': ['bad:1'] } });
+  assert.equal(errRes.prunedDocs, 0);
+  assert.match(errRes.error, /batch commit failed/);
+});
+
+test('targeted userId reads once and never creates ghost docs for missing or non-matching users', async () => {
+  const { pruneTokenInUsers, writes, queries, docReads, DELETE } = loadPrune(USERS);
+  assert.equal((await pruneTokenInUsers('bad:1', { userId: 'old-shape' })).prunedDocs, 1);
+  assert.deepEqual(docReads, ['old-shape']);
+  assert.equal(queries.length, 0);
+  assert.deepEqual(writes[0].data, { fcmTokens: { 'bad:1': DELETE } });
+
+  // Missing user or user without that token: 1 read, 0 writes.
+  assert.equal((await pruneTokenInUsers('bad:1', { userId: 'ghost' })).prunedDocs, 0);
+  assert.equal((await pruneTokenInUsers('bad:1', { userId: 'other' })).prunedDocs, 0);
+  assert.equal(writes.length, 1);
+  assert.deepEqual(docReads, ['old-shape', 'ghost', 'other']);
+});
+
+test('all five notification triggers prune with 0 extra users reads and target only affected docs', async () => {
+  const badRes = (tokens) => ({
+    responses: tokens.map(t => t.startsWith('bad')
+      ? { success: false, error: { code: 'messaging/registration-token-not-registered' } }
+      : { success: true }),
+    successCount: tokens.filter(t => !t.startsWith('bad')).length,
+    failureCount: tokens.filter(t => t.startsWith('bad')).length,
+  });
+
+  // 1) sendAdminBookingNotification (via onBookingCreate): multi-admin token mapping, 0 extra reads.
+  const admins = [
+    { id: 'admin-1', admin: true, fcmTokens: { 'bad-a1': true, 'ok-a1': { platform: 'iOS' } } },
+    { id: 'admin-2', admin: true, fcmTokens: { 'ok-a2': true } },
+    { id: 'member-1', fcmTokens: { 'bad-a1': true } },
+  ];
+  const fake = makeFakeFirestore(admins);
+  const pruneLib = loadModule('functions/lib/pruneTokenInUsers.js', { 'firebase-admin': fake.admin });
+  const bookingMod = loadModule('functions/src/bookingReminders.js', {
+    'firebase-functions/v2/firestore': { onDocumentCreated: (_o, h) => h },
+    'firebase-functions/v2/tasks': { onTaskDispatched: (_o, h) => h },
+    'firebase-admin': fake.admin,
+    'firebase-admin/functions': { getFunctions: () => ({ taskQueue: () => ({ enqueue: async () => ({}) }) }) },
+    '../lib/pruneTokenInUsers': pruneLib,
+    '../lib/sendMulticast': { sendMulticast: async ({ tokens }) => badRes(tokens) },
+  });
+  await bookingMod.onBookingCreate({
+    params: { bookingId: 'b1' },
+    data: { data: () => ({ classId: 'c1', userId: 'member-1' }), ref: { get: async () => ({ exists: true }), set: async () => {} } },
+  });
+  assert.equal(fake.queries.length, 1); // only the admin == true query; 0 prune reads
+  assert.equal(fake.docReads.length, 0);
+  assert.deepEqual(fake.writes.map(w => w.id), ['admin-1']);
+  assert.deepEqual(fake.writes[0].data, { fcmTokens: { 'bad-a1': fake.DELETE } });
+
+  // 2) sendBookingReminder, 3) sendTotalPassReminder, 4) onUserUnlockNotification, 5) processWaitlistNotification
+  const member = { id: 'u1', displayName: 'Ana', fcmTokens: { 'bad-u1': { ua: 'x' }, 'ok-u1': true } };
+  for (const [label, file, exportName, extraMocks, invoke] of [
+    ['sendBookingReminder', 'functions/src/bookingReminders.js', 'sendBookingReminder', {},
+      fn => fn({ data: { classId: 'c1', userId: 'u1', interval: 15 } })],
+    ['sendTotalPassReminder', 'functions/src/totalPassReminders.js', 'sendTotalPassReminder', {},
+      fn => fn({ data: { classId: 'c1', userId: 'u1', delayMinutes: 5 } })],
+    ['onUserUnlockNotification', 'functions/src/userUnlockNotifications.js', 'onUserUnlockNotification', {},
+      fn => fn({ params: { userId: 'u1' }, data: { before: { data: () => ({ blacklisted: true }) }, after: { data: () => ({ ...member, blacklisted: false }) } } })],
+    ['processWaitlistNotification', 'functions/src/waitlistNotifications.js', 'processWaitlistNotification', {},
+      fn => fn({ id: 'w1', classId: 'c1', userId: 'u1' })],
+  ]) {
+    const f = makeFakeFirestore([member]);
+    const origCollection = f.db.collection;
+    f.db.collection = name => name === 'bookings' || name === 'classes'
+      ? { doc: id => ({ id, get: async () => ({ exists: true, data: () => ({ name: 'TRX' }), get: k => ({ name: 'TRX' })[k] }), set: async () => {} }) }
+      : origCollection(name);
+    const pLib = loadModule('functions/lib/pruneTokenInUsers.js', { 'firebase-admin': f.admin });
+    const mod = loadModule(file, {
+      'firebase-functions/v2/firestore': { onDocumentCreated: (_o, h) => h, onDocumentUpdated: (_o, h) => h, onDocumentDeleted: (_o, h) => h },
+      'firebase-functions/v2/tasks': { onTaskDispatched: (_o, h) => h },
+      'firebase-admin': f.admin,
+      'firebase-admin/functions': { getFunctions: () => ({ taskQueue: () => ({ enqueue: async () => ({}) }) }) },
+      '../lib/pruneTokenInUsers': pLib,
+      '../lib/sendMulticast': { sendMulticast: async ({ tokens }) => badRes(tokens) },
+      ...extraMocks,
+    });
+    await invoke(mod[exportName]);
+    const expectedReads = label === 'onUserUnlockNotification' ? 0 : 1; // 1 initial userSnap load, 0 extra prune reads
+    assert.equal(f.docReads.length, expectedReads, `${label} should perform 0 extra user reads`);
+    assert.equal(f.queries.length, 0, `${label} should perform 0 user queries`);
+    assert.deepEqual(f.writes.map(w => w.id), ['u1'], `${label} should prune only u1`);
+    assert.deepEqual(f.writes[0].data, { fcmTokens: { 'bad-u1': f.DELETE } });
+  }
+});
+
+test('sendDirectNotification uses 1 doc read with userId, indexed fallback without, and admin panel sends userId', async () => {
+  class HttpsError extends Error {
+    constructor(code, message, details) { super(message); this.code = code; this.details = details; }
+  }
+  const loadDirect = (users) => {
+    const f = makeFakeFirestore(users);
+    f.admin.initializeApp = () => {};
+    f.admin.messaging = () => ({ send: async () => { throw { code: 'messaging/registration-token-not-registered' }; } });
+    const pLib = loadModule('functions/lib/pruneTokenInUsers.js', { 'firebase-admin': f.admin });
+    const stub = {};
+    const mod = loadModule('functions/index.js', {
+      'firebase-admin': f.admin,
+      'firebase-functions/v2/https': { onCall: (_o, h) => h, HttpsError },
+      'firebase-functions/v2/scheduler': { onSchedule: () => {} },
+      './lib/pruneTokenInUsers': pLib,
+      './src/memberBooking': stub, './src/cancelClass': stub, './src/bookingReminders': stub,
+      './src/totalPassReminders': stub, './src/waitlistNotifications': stub,
+      './src/generateDailyClasses': stub, './src/userUnlockNotifications': stub,
+    });
+    return { sendDirectNotification: mod.sendDirectNotification, ...f };
+  };
+
+  // With userId: 1 doc read, 0 queries, nested merge write.
+  const withUid = loadDirect(USERS);
+  await assert.rejects(
+    withUid.sendDirectNotification({ auth: { token: { admin: true } }, data: { token: 'bad:1', title: 'T', body: 'B', userId: 'old-shape' } }),
+    err => err.code === 'failed-precondition' && err.details.prunedDocs === 1
+  );
+  assert.deepEqual(withUid.docReads, ['old-shape']);
+  assert.equal(withUid.queries.length, 0);
+  assert.deepEqual(withUid.writes[0].data, { fcmTokens: { 'bad:1': withUid.DELETE } });
+
+  // Without userId (older cached admin client): indexed FieldPath query, never full collection scan.
+  const noUid = loadDirect(USERS);
+  await assert.rejects(
+    noUid.sendDirectNotification({ auth: { token: { admin: true } }, data: { token: 'bad:1', title: 'T', body: 'B' } }),
+    err => err.code === 'failed-precondition' && err.details.prunedDocs === 2
+  );
+  assert.equal(noUid.docReads.length, 0);
+  assert.equal(noUid.queries.length, 1);
+  assert.deepEqual(noUid.queries[0].field.segments, ['fcmTokens', 'bad:1']);
+
+  // Admin panel client passes userId: uid in sendDirectNotification payload.
+  const cardSrc = fs.readFileSync(path.resolve(__dirname, '../scripts/admin/user-cards.js'), 'utf8');
+  assert.match(cardSrc, /send\(\{\s*token,\s*title,\s*body,\s*userId:\s*uid\s*\}\)/);
 });
