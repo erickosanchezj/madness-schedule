@@ -18,8 +18,7 @@
     return true;
   };
   const escapeAttrValue = (val) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-    ? CSS.escape(String(val))
-    : String(val).replace(/\\/g, '\\\\').replace(/"/g, '\\"'));
+    ? CSS.escape(String(val)) : String(val).replace(/\\/g, '\\\\').replace(/"/g, '\\"'));
 
   // Persistent off-screen live regions so screen readers reliably announce programmatic updates.
   const createLiveRegion = (politeness) => {
@@ -30,7 +29,6 @@
     el.setAttribute('aria-atomic', 'true');
     el.dataset.a11yLive = politeness;
     if (typeof document.body?.append === 'function') document.body.append(el);
-    else if (typeof document.body?.appendChild === 'function') document.body.appendChild(el);
     else document.body?.prepend?.(el);
     return el;
   };
@@ -119,9 +117,7 @@
     const scope = root || document;
     if (descriptor.id) {
       const byId = document.getElementById(descriptor.id);
-      if (byId && (scope === document || scope.contains(byId)) && safeFocus(byId, focusOpts)) {
-        return true;
-      }
+      if (byId && (scope === document || scope.contains(byId)) && safeFocus(byId, focusOpts)) return true;
     }
     if (descriptor.selector && typeof scope.querySelector === 'function') {
       const match = scope.querySelector(descriptor.selector);
@@ -144,16 +140,11 @@
     const active = document.activeElement;
     const hadFocus = Boolean(container && active && typeof container.contains === 'function' && container.contains(active));
     const blurredToBody = Boolean(options.restoreIfBlurred && (!active || active === document.body));
-    if (!hadFocus && !blurredToBody) {
-      updateFn();
-      return false;
-    }
+    if (!hadFocus && !blurredToBody) { updateFn(); return false; }
     const descriptor = hadFocus ? captureFocusDescriptor(active) : null;
     updateFn();
     const searchRoot = options.root || (container.isConnected ? container : document);
-    if (descriptor && restoreFocusDescriptor(descriptor, searchRoot, options)) {
-      return true;
-    }
+    if (descriptor && restoreFocusDescriptor(descriptor, searchRoot, options)) return true;
     const fallbackEl = resolveFallback(options.fallback, searchRoot, descriptor);
     if (!fallbackEl) return false;
     if (typeof fallbackEl.setAttribute === 'function' && !fallbackEl.hasAttribute?.('tabindex') && fallbackEl.tabIndex < 0) {
@@ -204,16 +195,41 @@
     const appContainer = document.getElementById('app-container');
     const authContainer = document.getElementById('auth-container');
     const genericModal = document.getElementById('generic-modal');
+    const isVisible = el => Boolean(el && !el.hidden && (el.style?.display ? el.style.display !== 'none' : !el.classList?.contains('hidden')));
+    let wasSpinnerVisible = false;
+    let returnFocus = null;
+    let returnDescriptor = null;
     const syncSpinnerInert = () => {
       const spinnerVisible = !spinner.classList.contains('hidden');
       const modalOpen = Boolean(genericModal && (genericModal.open || !genericModal.classList.contains('hidden')));
       const shouldBeInert = spinnerVisible || modalOpen;
+      if (spinnerVisible && !wasSpinnerVisible) {
+        const active = document.activeElement;
+        if (active && (appContainer?.contains(active) || authContainer?.contains(active))) {
+          returnFocus = active;
+          returnDescriptor = captureFocusDescriptor(active);
+        }
+      }
       setInert(appContainer, shouldBeInert);
       setInert(authContainer, shouldBeInert);
+      if (!spinnerVisible && wasSpinnerVisible) {
+        const [el, desc] = [returnFocus, returnDescriptor];
+        returnFocus = returnDescriptor = null;
+        const active = document.activeElement;
+        if (!shouldBeInert && (el || desc) && (!active || active === document.body || active === document.documentElement)) {
+          const appVis = isVisible(appContainer);
+          const authVis = isVisible(authContainer);
+          const root = appVis && !authVis ? appContainer : authVis && !appVis ? authContainer : document;
+          const elVis = el?.isConnected && !el.hidden && (!appContainer?.contains(el) || appVis) && (!authContainer?.contains(el) || authVis);
+          const fallback = appVis ? (document.getElementById('main-content') || appContainer) : authVis ? authContainer : null;
+          if (!(elVis && safeFocus(el, { preventScroll: true })) && !restoreFocusDescriptor(desc, root) && fallback) {
+            safeFocus(fallback, { preventScroll: true });
+          }
+        }
+      }
+      wasSpinnerVisible = spinnerVisible;
     };
-    if (typeof MutationObserver === 'function') {
-      new MutationObserver(syncSpinnerInert).observe(spinner, { attributes: true, attributeFilter: ['class'] });
-    }
+    if (typeof MutationObserver === 'function') new MutationObserver(syncSpinnerInert).observe(spinner, { attributes: true, attributeFilter: ['class'] });
     syncSpinnerInert();
   }
 })();
