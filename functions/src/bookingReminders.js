@@ -84,17 +84,11 @@ async function sendAdminBookingNotification(booking, classData, bookingId) {
   }
   const adminSnap = await db.collection('users').where('admin', '==', true).get();
   const tokens = [];
-  const tokenOwners = new Map();
   const adminTokenSummary = [];
   adminSnap.forEach((doc) => {
-    const tokenMap = doc.get('fcmTokens') || {};
-    const tokenList = Object.keys(tokenMap);
+    const tokenList = Object.keys(doc.get('fcmTokens') || {});
     adminTokenSummary.push({ adminId: doc.id, tokenCount: tokenList.length });
-    tokenList.forEach((token) => {
-      tokens.push(token);
-      if (!tokenOwners.has(token)) tokenOwners.set(token, new Set());
-      tokenOwners.get(token).add(doc.id);
-    });
+    tokens.push(...tokenList);
   });
   if (tokens.length === 0) {
     console.log('sendAdminBookingNotification: no admin tokens found.', adminTokenSummary);
@@ -121,7 +115,6 @@ async function sendAdminBookingNotification(booking, classData, bookingId) {
   });
 
   const invalidTokens = [];
-  const invalidTokensByAdmin = new Map();
   const failedTokens = [];
   res.responses.forEach((r, idx) => {
     if (!r.success) {
@@ -132,13 +125,6 @@ async function sendAdminBookingNotification(booking, classData, bookingId) {
         code === 'messaging/registration-token-not-registered';
       if (invalid) {
         invalidTokens.push(token);
-        const owners = tokenOwners.get(token);
-        if (owners) {
-          owners.forEach((adminId) => {
-            if (!invalidTokensByAdmin.has(adminId)) invalidTokensByAdmin.set(adminId, new Set());
-            invalidTokensByAdmin.get(adminId).add(token);
-          });
-        }
       } else {
         console.error('Admin booking notification failure', token, booking.classId, code);
       }
@@ -163,7 +149,7 @@ async function sendAdminBookingNotification(booking, classData, bookingId) {
   };
 
   await Promise.all([
-    pruneMultipleTokensInUsers(invalidTokens, { tokensByUser: invalidTokensByAdmin }),
+    pruneMultipleTokensInUsers(invalidTokens, { userSnaps: adminSnap.docs }),
     db.collection('notifications').add(notificationRecord),
   ]);
 }
