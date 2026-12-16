@@ -119,7 +119,7 @@ body[data-app='admin'] .text-indigo-400 { color: var(--color-accent-text) !impor
   #admin-panel .admin-actions > button { flex: 1 1 0; padding-inline: var(--space-sm); white-space: normal; font-size: .9375rem; }
   .admin-input-row { flex-wrap: wrap; }
   .admin-input-row > input { flex-basis: 100%; }
-  .admin-logout span { display: none; }
+  .admin-logout span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
   .admin-card { padding: var(--space-md); }
   /* Leaves room for the sticky top bar when a member card scrolls into view. */
   #user-details-container { scroll-margin-top: 72px; }

@@ -39,6 +39,7 @@ const AdminPanel = {
     reels: [],              // all reels, sorted by order (scripts/admin/reels.js)
     unsubReels: null,
     editingReelId: null,
+    reelEditorTrigger: null, // button that opened #reel-form, restored on close
     reelPlayTimer: null, // "Reproducir" in the reel preview (scripts/admin/reels.js)
     unsubBanner: null,      // live listener on appSettings/feedbackBanner (scripts/admin/banner.js)
     bannerDirty: false,     // true while staff have unsaved banner edits
@@ -91,6 +92,63 @@ const AdminPanel = {
     const cleaned = raw.replace('.', '');
     if (!cleaned) return '';
     return `${cleaned.charAt(0).toUpperCase()}${cleaned.slice(1)}`;
+  },
+
+  // Sanitizes text and escapes quotes/angle brackets for safe HTML attribute interpolation.
+  escapeAttr(value = ''){
+    return DOMPurify.sanitize(String(value), { ALLOWED_TAGS: [] })
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  },
+
+  // Re-renders a list container while keeping keyboard focus on the matching control,
+  // a sibling action in the same row, the adjacent row, or a fallback selector.
+  renderPreservingFocus(container, renderFn, fallbackSelector){
+    const active = document.activeElement;
+    if (!container || !active || !container.contains(active)){
+      renderFn();
+      return;
+    }
+    const actionAttr = ['data-reel-action', 'data-daily-action', 'data-action'].find(attr => active.hasAttribute(attr));
+    const actionVal = actionAttr ? active.getAttribute(actionAttr) : null;
+    const itemId = active.getAttribute('data-id');
+    const rowsBefore = [...container.querySelectorAll('article')];
+    const activeRow = typeof active.closest === 'function' ? active.closest('article') : null;
+    const rowIndex = activeRow ? rowsBefore.indexOf(activeRow) : -1;
+
+    renderFn();
+
+    const isFocusable = el => Boolean(el && !el.disabled && typeof el.focus === 'function');
+    const findControl = (root, id, action) => [...root.querySelectorAll('button')].find(el =>
+      isFocusable(el)
+      && (!id || el.getAttribute('data-id') === id)
+      && (!action || (actionAttr && el.getAttribute(actionAttr) === action))
+    ) || null;
+
+    let target = null;
+    if (itemId){
+      if (actionVal) target = findControl(container, itemId, actionVal);
+      // When a reorder button reaches a boundary and becomes disabled, move to the opposite direction or Edit.
+      if (!target && actionVal === 'up') target = findControl(container, itemId, 'down');
+      if (!target && actionVal === 'down') target = findControl(container, itemId, 'up');
+      if (!target) target = findControl(container, itemId, 'edit');
+      if (!target) target = findControl(container, itemId, null);
+    }
+    if (!target && rowIndex >= 0){
+      const rowsAfter = [...container.querySelectorAll('article')];
+      if (rowsAfter.length){
+        const adjRow = rowsAfter[Math.min(rowIndex, rowsAfter.length - 1)];
+        target = (actionVal && findControl(adjRow, null, actionVal))
+          || findControl(adjRow, null, 'edit')
+          || findControl(adjRow, null, null);
+      }
+    }
+    if (!target && fallbackSelector){
+      const fallback = document.querySelector(fallbackSelector);
+      if (isFocusable(fallback)) target = fallback;
+    }
+    if (target) target.focus();
   },
 
   // --- TOASTS ---

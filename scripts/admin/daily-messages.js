@@ -82,50 +82,56 @@ Object.assign(AdminPanel, {
   renderDailyMessages(){
     const list = document.getElementById('daily-messages-list');
     if (!list) return;
-    if (!this.state.dailyMessages.length){
-      list.innerHTML = '<p class="text-sm text-zinc-400">No hay mensajes guardados.</p>';
-      return;
-    }
-    list.innerHTML = this.state.dailyMessages.map(msg=>{
-      const safeId = DOMPurify.sanitize(msg.id || '');
-      const sanitized = DOMPurify.sanitize(msg.message || '');
-      const formatted = sanitized.replace(/\n/g,'<br>') || '<span class="text-zinc-400">(Sin contenido)</span>';
-      const createdAt = msg.createdAt?.toDate ? msg.createdAt.toDate() : null;
-      const createdLabel = createdAt ? `${this.dayShortFmt.format(createdAt)} ${this.timeFmt.format(createdAt)}` : 'Sin fecha';
-      const safeCreated = DOMPurify.sanitize(createdLabel);
-      const rawCreator = typeof msg.creatorName === 'string' && msg.creatorName.trim()
-        ? msg.creatorName
-        : (msg.createdBy ? String(msg.createdBy) : '');
-      const creator = rawCreator ? DOMPurify.sanitize(rawCreator) : '';
-      const expired = this.isDailyMessageExpired(msg);
-      const statusBadge = expired
-        ? '<span class="px-2 py-1 rounded-md bg-zinc-700 text-zinc-300 text-xs">Vencido</span>'
-        : msg.isActive
-          ? '<span class="px-2 py-1 rounded-md bg-emerald-500/20 text-emerald-300 text-xs">Activo</span>'
-          : '<span class="px-2 py-1 rounded-md bg-zinc-700 text-zinc-300 text-xs">Inactivo</span>';
-      const expiresAt = msg.expiresAt?.toDate ? msg.expiresAt.toDate() : null;
-      const expiresLine = expiresAt ? `<span>${expired ? 'Se ocultó' : 'Se oculta'} al terminar el ${DOMPurify.sanitize(this.dayShortFmt.format(expiresAt))}</span>` : '';
-      const creatorLine = creator ? `<span class="text-xs text-zinc-500">Creado por: ${creator}</span>` : '';
-      return `
-        <article class="bg-zinc-900/60 border border-zinc-700 rounded-lg p-4 space-y-4">
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex-1 space-y-2">
-              <p class="text-sm leading-relaxed text-zinc-100">${formatted}</p>
-              <div class="flex flex-wrap gap-3 text-xs text-zinc-400">
-                <span>${safeCreated}</span>
-                ${creatorLine}
-                ${expiresLine}
+    this.renderPreservingFocus(list, () => {
+      if (!this.state.dailyMessages.length){
+        list.innerHTML = '<p class="text-sm text-zinc-400">No hay mensajes guardados.</p>';
+        return;
+      }
+      list.innerHTML = this.state.dailyMessages.map(msg=>{
+        const safeId = DOMPurify.sanitize(msg.id || '');
+        const sanitized = DOMPurify.sanitize(msg.message || '');
+        const formatted = sanitized.replace(/\n/g,'<br>') || '<span class="text-zinc-400">(Sin contenido)</span>';
+        const rawExcerpt = String(msg.message || '').replace(/\s+/g, ' ').trim();
+        const excerpt = rawExcerpt.length > 60 ? `${rawExcerpt.slice(0, 60).trimEnd()}…` : (rawExcerpt || 'Sin contenido');
+        const labelExcerpt = this.escapeAttr(excerpt);
+        const toggleLabel = msg.isActive ? 'Desactivar' : 'Activar';
+        const createdAt = msg.createdAt?.toDate ? msg.createdAt.toDate() : null;
+        const createdLabel = createdAt ? `${this.dayShortFmt.format(createdAt)} ${this.timeFmt.format(createdAt)}` : 'Sin fecha';
+        const safeCreated = DOMPurify.sanitize(createdLabel);
+        const rawCreator = typeof msg.creatorName === 'string' && msg.creatorName.trim()
+          ? msg.creatorName
+          : (msg.createdBy ? String(msg.createdBy) : '');
+        const creator = rawCreator ? DOMPurify.sanitize(rawCreator) : '';
+        const expired = this.isDailyMessageExpired(msg);
+        const statusBadge = expired
+          ? '<span class="px-2 py-1 rounded-md bg-zinc-700 text-zinc-300 text-xs">Vencido</span>'
+          : msg.isActive
+            ? '<span class="px-2 py-1 rounded-md bg-emerald-500/20 text-emerald-300 text-xs">Activo</span>'
+            : '<span class="px-2 py-1 rounded-md bg-zinc-700 text-zinc-300 text-xs">Inactivo</span>';
+        const expiresAt = msg.expiresAt?.toDate ? msg.expiresAt.toDate() : null;
+        const expiresLine = expiresAt ? `<span>${expired ? 'Se ocultó' : 'Se oculta'} al terminar el ${DOMPurify.sanitize(this.dayShortFmt.format(expiresAt))}</span>` : '';
+        const creatorLine = creator ? `<span class="text-xs text-zinc-500">Creado por: ${creator}</span>` : '';
+        return `
+          <article class="bg-zinc-900/60 border border-zinc-700 rounded-lg p-4 space-y-4">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex-1 space-y-2">
+                <p class="text-sm leading-relaxed text-zinc-100">${formatted}</p>
+                <div class="flex flex-wrap gap-3 text-xs text-zinc-400">
+                  <span>${safeCreated}</span>
+                  ${creatorLine}
+                  ${expiresLine}
+                </div>
               </div>
+              ${statusBadge}
             </div>
-            ${statusBadge}
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <button type="button" class="bg-zinc-700 hover:bg-zinc-600 text-white font-semibold py-1 px-3 rounded-md" data-daily-action="edit" data-id="${safeId}">Editar</button>
-            <button type="button" class="${msg.isActive ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white font-semibold py-1 px-3 rounded-md" data-daily-action="toggle" data-id="${safeId}" data-active="${msg.isActive?'true':'false'}">${msg.isActive ? 'Desactivar' : 'Activar'}</button>
-            <button type="button" class="bg-zinc-800 hover:bg-zinc-700 text-white font-semibold py-1 px-3 rounded-md" data-daily-action="delete" data-id="${safeId}">Eliminar</button>
-          </div>
-        </article>`;
-    }).join('');
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="bg-zinc-700 hover:bg-zinc-600 text-white font-semibold py-1 px-3 rounded-md" data-daily-action="edit" data-id="${safeId}" aria-label="Editar mensaje: ${labelExcerpt}">Editar</button>
+              <button type="button" class="${msg.isActive ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white font-semibold py-1 px-3 rounded-md" data-daily-action="toggle" data-id="${safeId}" data-active="${msg.isActive?'true':'false'}" aria-label="${toggleLabel} mensaje: ${labelExcerpt}">${toggleLabel}</button>
+              <button type="button" class="bg-zinc-800 hover:bg-zinc-700 text-white font-semibold py-1 px-3 rounded-md" data-daily-action="delete" data-id="${safeId}" aria-label="Eliminar mensaje: ${labelExcerpt}">Eliminar</button>
+            </div>
+          </article>`;
+      }).join('');
+    }, '#daily-message-text');
   },
 
   resetDailyMessageForm(){

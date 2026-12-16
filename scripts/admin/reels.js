@@ -54,36 +54,42 @@ Object.assign(AdminPanel, {
 
   renderReelList(){
     const list = document.getElementById('reels-list');
+    if (!list) return;
     const reels = this.state.reels;
-    if (!reels.length){
-      list.innerHTML = '<p class="text-sm text-zinc-400">Aún no hay reels. Crea uno con "Nuevo reel".</p>';
-      return;
-    }
-    const btn = 'bg-zinc-700 hover:bg-zinc-600 text-white font-semibold py-1 px-3 rounded-md text-sm';
-    list.innerHTML = reels.map((reel, i) => {
-      const id = DOMPurify.sanitize(reel.id);
-      const name = DOMPurify.sanitize(`${reel.title || ''} ${reel.highlight || ''}`.replace(/\s+/g, ' ').trim() || 'Sin título');
-      const badge = reel.active
-        ? '<span class="px-2 py-1 rounded-md bg-emerald-500/20 text-emerald-300 text-xs">Activo</span>'
-        : '<span class="px-2 py-1 rounded-md bg-zinc-700 text-zinc-300 text-xs">Inactivo</span>';
-      return `
-        <article class="admin-reel-row">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="text-zinc-500 text-sm">${i + 1}.</span>
-            <p class="font-semibold truncate">${name}</p>
-            ${badge}
-            <span class="text-xs text-zinc-400">${window.madnessReel.seconds(reel)} s · ${this.reelFrequencyLabel(reel)}</span>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <button type="button" class="${btn}" data-reel-action="up" data-id="${id}" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>↑</button>
-            <button type="button" class="${btn}" data-reel-action="down" data-id="${id}" aria-label="Bajar" ${i === reels.length - 1 ? 'disabled' : ''}>↓</button>
-            <button type="button" class="${btn}" data-reel-action="edit" data-id="${id}">Editar</button>
-            <button type="button" class="${btn}" data-reel-action="duplicate" data-id="${id}">Duplicar</button>
-            <button type="button" class="${btn}" data-reel-action="toggle" data-id="${id}">${reel.active ? 'Desactivar' : 'Activar'}</button>
-            <button type="button" class="${btn}" data-reel-action="delete" data-id="${id}">Eliminar</button>
-          </div>
-        </article>`;
-    }).join('');
+    this.renderPreservingFocus(list, () => {
+      if (!reels.length){
+        list.innerHTML = '<p class="text-sm text-zinc-400">Aún no hay reels. Crea uno con "Nuevo reel".</p>';
+        return;
+      }
+      const btn = 'bg-zinc-700 hover:bg-zinc-600 text-white font-semibold py-1 px-3 rounded-md text-sm';
+      list.innerHTML = reels.map((reel, i) => {
+        const id = DOMPurify.sanitize(reel.id);
+        const rawName = `${reel.title || ''} ${reel.highlight || ''}`.replace(/\s+/g, ' ').trim() || 'Sin título';
+        const name = DOMPurify.sanitize(rawName);
+        const labelName = this.escapeAttr(rawName);
+        const toggleLabel = reel.active ? 'Desactivar' : 'Activar';
+        const badge = reel.active
+          ? '<span class="px-2 py-1 rounded-md bg-emerald-500/20 text-emerald-300 text-xs">Activo</span>'
+          : '<span class="px-2 py-1 rounded-md bg-zinc-700 text-zinc-300 text-xs">Inactivo</span>';
+        return `
+          <article class="admin-reel-row">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-zinc-500 text-sm">${i + 1}.</span>
+              <p class="font-semibold truncate">${name}</p>
+              ${badge}
+              <span class="text-xs text-zinc-400">${window.madnessReel.seconds(reel)} s · ${this.reelFrequencyLabel(reel)}</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="${btn}" data-reel-action="up" data-id="${id}" aria-label="Subir reel: ${labelName}" ${i === 0 ? 'disabled' : ''}>↑</button>
+              <button type="button" class="${btn}" data-reel-action="down" data-id="${id}" aria-label="Bajar reel: ${labelName}" ${i === reels.length - 1 ? 'disabled' : ''}>↓</button>
+              <button type="button" class="${btn}" data-reel-action="edit" data-id="${id}" aria-label="Editar reel: ${labelName}">Editar</button>
+              <button type="button" class="${btn}" data-reel-action="duplicate" data-id="${id}" aria-label="Duplicar reel: ${labelName}">Duplicar</button>
+              <button type="button" class="${btn}" data-reel-action="toggle" data-id="${id}" aria-label="${toggleLabel} reel: ${labelName}">${toggleLabel}</button>
+              <button type="button" class="${btn}" data-reel-action="delete" data-id="${id}" aria-label="Eliminar reel: ${labelName}">Eliminar</button>
+            </div>
+          </article>`;
+      }).join('');
+    }, '#reel-new-btn');
   },
 
   async handleReelAction(action, id){
@@ -141,6 +147,10 @@ Object.assign(AdminPanel, {
 
   // reel = null → new reel, pre-filled with the original reel's text.
   openReelEditor(reel){
+    const form = document.getElementById('reel-form');
+    if (document.activeElement && (!form || !form.contains(document.activeElement))){
+      this.state.reelEditorTrigger = document.activeElement;
+    }
     this.state.editingReelId = reel?.id || null;
     const source = reel || window.madnessReel.defaults;
     Object.entries(this.REEL_FIELDS).forEach(([inputId, key]) => { document.getElementById(inputId).value = source[key] ?? ''; });
@@ -154,7 +164,6 @@ Object.assign(AdminPanel, {
     });
     document.getElementById('reel-logo').checked = layout.logo;
     document.getElementById('reel-form-title').textContent = reel ? 'Editar reel' : 'Nuevo reel';
-    const form = document.getElementById('reel-form');
     form.hidden = false;
     this.renderReelPreview();
     form.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -163,9 +172,22 @@ Object.assign(AdminPanel, {
 
   closeReelEditor(){
     this.stopReelPlayback();
+    const closedId = this.state.editingReelId;
     this.state.editingReelId = null;
     const form = document.getElementById('reel-form');
+    const wasOpen = Boolean(form && !form.hidden);
     if (form) form.hidden = true;
+    const trigger = this.state.reelEditorTrigger;
+    this.state.reelEditorTrigger = null;
+    if (!wasOpen) return;
+    if (trigger?.isConnected){
+      trigger.focus();
+      return;
+    }
+    const list = document.getElementById('reels-list');
+    const refreshed = closedId && list && [...list.querySelectorAll('button[data-reel-action="edit"]')]
+      .find(el => el.getAttribute('data-id') === closedId);
+    (refreshed || document.getElementById('reel-new-btn'))?.focus();
   },
 
   readReelForm(){
@@ -210,7 +232,11 @@ Object.assign(AdminPanel, {
       this.showToast({ title: 'No hay reels activos', message: 'Activa al menos uno para reproducirlo.', variant: 'warn' });
       return;
     }
-    document.getElementById('reel-play-btn').textContent = '■ Detener';
+    const playBtn = document.getElementById('reel-play-btn');
+    if (playBtn){
+      playBtn.setAttribute('aria-pressed', 'true');
+      playBtn.innerHTML = '<span aria-hidden="true">■</span> Detener';
+    }
     const show = index => {
       if (index >= queue.length) return this.endReelPlayback();
       this.renderReelPreview(queue[index], { index, total: queue.length, playing: true });
@@ -224,7 +250,10 @@ Object.assign(AdminPanel, {
     clearTimeout(this.state.reelPlayTimer);
     this.state.reelPlayTimer = null;
     const btn = document.getElementById('reel-play-btn');
-    if (btn) btn.textContent = '▶ Reproducir activos';
+    if (btn){
+      btn.setAttribute('aria-pressed', 'false');
+      btn.innerHTML = '<span aria-hidden="true">▶</span> Reproducir activos';
+    }
   },
 
   // Stops and goes back to the reel being edited.
