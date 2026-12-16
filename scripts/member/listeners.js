@@ -49,27 +49,49 @@ function refreshAgendaListenersOnResume(force=false){
   attachAgendaListeners();
 }
 // Copies subscription, TotalPass and strike fields from the user doc into state.
-// Used at sign-in too, so Perfil is correct even before the agenda listeners start.
+// Returns true only when one of the six UI fields changed, so metadata-only snapshots skip re-renders.
 function applyUserData(data){
-  state.isTotalPass = !!data.totalPass;
-  state.subscriptionType = typeof data.subscriptionType === 'string' ? data.subscriptionType : 'monthly';
-  state.subscriptionStatus = typeof data.subscriptionStatus === 'string' ? data.subscriptionStatus : 'unpaid';
-  const graceRaw = data.subscriptionGraceUntil;
-  let graceUntil = null;
+  const source = data || {};
+  const nextIsTotalPass = !!source.totalPass;
+  const nextSubscriptionType = typeof source.subscriptionType === 'string' ? source.subscriptionType : 'monthly';
+  const nextSubscriptionStatus = typeof source.subscriptionStatus === 'string' ? source.subscriptionStatus : 'unpaid';
+  const graceRaw = source.subscriptionGraceUntil;
+  let nextGraceUntil = null;
   if (graceRaw?.toDate) {
-    graceUntil = graceRaw.toDate();
+    nextGraceUntil = graceRaw.toDate();
   } else if (graceRaw instanceof Date && !Number.isNaN(graceRaw.getTime())) {
-    graceUntil = graceRaw;
+    nextGraceUntil = graceRaw;
   } else if (graceRaw) {
     const parsedGrace = new Date(graceRaw);
     if (!Number.isNaN(parsedGrace.getTime())) {
-      graceUntil = parsedGrace;
+      nextGraceUntil = parsedGrace;
     }
   }
-  state.subscriptionGraceUntil = graceUntil;
-  const strikesRaw = Number(data.lateCancellations);
-  state.cancellationStrikes = Number.isFinite(strikesRaw) && strikesRaw > 0 ? strikesRaw : 0;
-  state.isBlacklisted = data.blacklisted === true;
+  const strikesRaw = Number(source.lateCancellations);
+  const nextCancellationStrikes = Number.isFinite(strikesRaw) && strikesRaw > 0 ? strikesRaw : 0;
+  const nextIsBlacklisted = source.blacklisted === true;
+
+  const prevGraceMs = state.subscriptionGraceUntil instanceof Date && !Number.isNaN(state.subscriptionGraceUntil.getTime())
+    ? state.subscriptionGraceUntil.getTime()
+    : null;
+  const nextGraceMs = nextGraceUntil instanceof Date && !Number.isNaN(nextGraceUntil.getTime())
+    ? nextGraceUntil.getTime()
+    : null;
+
+  const changed = state.isTotalPass !== nextIsTotalPass
+    || state.subscriptionType !== nextSubscriptionType
+    || state.subscriptionStatus !== nextSubscriptionStatus
+    || prevGraceMs !== nextGraceMs
+    || state.cancellationStrikes !== nextCancellationStrikes
+    || state.isBlacklisted !== nextIsBlacklisted;
+
+  state.isTotalPass = nextIsTotalPass;
+  state.subscriptionType = nextSubscriptionType;
+  state.subscriptionStatus = nextSubscriptionStatus;
+  state.subscriptionGraceUntil = nextGraceUntil;
+  state.cancellationStrikes = nextCancellationStrikes;
+  state.isBlacklisted = nextIsBlacklisted;
+  return changed;
 }
 function attachAgendaListeners(){
   if (listenersAttached || !state.currentUser) return;
@@ -124,8 +146,7 @@ function attachAgendaListeners(){
     });
   unsubUser = db.collection('users').doc(state.currentUser.uid)
     .onSnapshot(doc => {
-      applyUserData(doc.data() || {});
-      scheduleRender();
+      if (applyUserData(doc.data() || {})) scheduleRender();
     });
   unsubDailyMessage = db.collection('dailyMessages')
     .orderBy('createdAt', 'desc')
