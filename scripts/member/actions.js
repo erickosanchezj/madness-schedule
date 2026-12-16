@@ -30,13 +30,24 @@ const app = {
     if (newName && newName.trim()!==''){
       loadingSpinner.classList.remove('hidden');
       const trimmedName = newName.trim();
-      // Update both Firebase Auth profile and Firestore user document to keep the display name consistent.
-      Promise.all([
-        state.currentUser.updateProfile({ displayName: trimmedName }),
-        db.collection('users').doc(state.currentUser.uid).set({ displayName: trimmedName }, { merge: true })
-      ])
-        .then(()=>{ scheduleRender(); loadingSpinner.classList.add('hidden'); })
-        .catch(err=>{ alert('Error: '+err.message); loadingSpinner.classList.add('hidden'); });
+      const uid = state.currentUser?.uid;
+      try {
+        // Wait for first-time user doc creation so merge write does not race initial profile setup.
+        if (state.profileReady && uid) {
+          const profile = await state.profileReady;
+          if (!profile || state.currentUser?.uid !== uid) throw new Error('No se pudo configurar tu perfil.');
+        }
+        // Update both Firebase Auth profile and Firestore user document to keep the display name consistent.
+        await Promise.all([
+          state.currentUser.updateProfile({ displayName: trimmedName }),
+          db.collection('users').doc(uid).set({ displayName: trimmedName }, { merge: true })
+        ]);
+        scheduleRender();
+      } catch (err) {
+        alert('Error: '+err.message);
+      } finally {
+        loadingSpinner.classList.add('hidden');
+      }
     }
   },
   navigateTo: (screen, data={})=>{

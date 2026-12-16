@@ -6,6 +6,7 @@
 // ---- Estado
 let state = {
   currentUser: null,
+  profileReady: null,
   classes: [],
   myBookings: [],
   waitlistEntries: [],

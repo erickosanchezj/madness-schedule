@@ -53,8 +53,14 @@ function render(){
   if (tpToggle){
     tpToggle.onchange = async e => {
       const checked = e.target.checked;
+      const uid = state.currentUser?.uid;
       try{
-        await db.collection('users').doc(state.currentUser.uid).set({ totalPass: checked }, { merge: true });
+        // Wait for first-time user doc creation so merge write runs as an allowed update.
+        if (state.profileReady && uid) {
+          const profile = await state.profileReady;
+          if (!profile || state.currentUser?.uid !== uid) throw new Error('Perfil no disponible');
+        }
+        await db.collection('users').doc(uid).set({ totalPass: checked }, { merge: true });
         state.isTotalPass = checked;
         showToast('Preferencia guardada', 'success');
       }catch(err){

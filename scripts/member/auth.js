@@ -8,41 +8,54 @@ function startAuthGate(){
   auth.onAuthStateChanged(async user => {
     loadingSpinner.classList.remove('hidden');
     if (user) {
-      // Crea doc de usuario si no existe
-      const userRef = db.collection('users').doc(user.uid);
-      const docSnap = await userRef.get();
-      const existingData = docSnap.exists ? docSnap.data() : {};
-      applyUserData(existingData);
-
-      if (!docSnap.exists){
-        try{
-          await userRef.set({
-            email: user.email,
-            displayName: user.displayName || '',
-            photoURL: user.photoURL || '',
-            subscriptionType: 'monthly',
-            createdAt: firebase.firestore.FieldValue.serverTimestamp()
-          });
-        }catch(e){
-          console.error('Error creando perfil:', e);
-          alert('Hubo un problema al configurar tu perfil. Intenta de nuevo.');
-          auth.signOut();
-          return;
-        }
-      }
       state.currentUser = user;
       authContainer.style.display = 'none';
       appContainer.style.display = 'flex';
       document.querySelector?.('.skip-link')?.setAttribute('href', '#main-content');
 
-      // Push setup is independent of agenda loading; it registers the SW when needed.
-      void ensureFreshFcmToken(user.uid).then(() => {
-        if (state.currentUser?.uid === user.uid && state.currentScreen === 'profile') scheduleRender();
+      // Bootstrap profile in the background so startup does not block on users/{uid}.get().
+      const profileReady = (async () => {
+        const userRef = db.collection('users').doc(user.uid);
+        const docSnap = await userRef.get();
+        if (state.currentUser?.uid !== user.uid) return null;
+        const existingData = docSnap.exists ? (docSnap.data() || {}) : {};
+        if (applyUserData(existingData)) scheduleRender();
+
+        if (!docSnap.exists){
+          try{
+            await userRef.set({
+              email: user.email,
+              displayName: user.displayName || '',
+              photoURL: user.photoURL || '',
+              subscriptionType: 'monthly',
+              createdAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+          }catch(e){
+            console.error('Error creando perfil:', e);
+            alert('Hubo un problema al configurar tu perfil. Intenta de nuevo.');
+            auth.signOut();
+            return null;
+          }
+        }
+        return existingData;
+      })();
+      state.profileReady = profileReady;
+
+      // Chain push setup after profile bootstrap so new accounts never write fcmTokens before doc creation.
+      void profileReady.then(existingData => {
+        if (!existingData || state.currentUser?.uid !== user.uid) return;
+        return ensureFreshFcmToken(user.uid, existingData?.fcmTokens).then(() => {
+          if (state.currentUser?.uid === user.uid && state.currentScreen === 'profile') scheduleRender();
+        });
       }).catch(e => console.warn('FCM token refresh failed:', e?.message||e));
       // También al volver a la pestaña (una vez)
       document.addEventListener('visibilitychange', async () => {
         if (document.visibilityState === 'visible' && auth.currentUser) {
-          try { await ensureFreshFcmToken(auth.currentUser.uid); } catch {}
+          try {
+            const existingData = await profileReady;
+            if (!existingData || state.currentUser?.uid !== user.uid) return;
+            await ensureFreshFcmToken(auth.currentUser.uid);
+          } catch {}
         }
       }, { once:true });
       if (!resumeRefreshHandlersAttached) {
@@ -61,6 +74,7 @@ function startAuthGate(){
       scheduleRender();
     } else {
       state.currentUser = null;
+      state.profileReady = null;
       detachListeners();
       appContainer.style.display = 'none';
       authContainer.style.display = 'flex';

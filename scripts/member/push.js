@@ -8,6 +8,7 @@
 // ===============================
 const VAPID_KEY = 'BDkzQqJ9a_NQssIIP6Pu-HQ1sxCOIwUiDW6OxCdKtvCmrSZMXpcjO-hdETrkPKycj-CfLSf75cskOC6HfHmYWRw';
 const LS_KEY = 'fcm:lastToken';
+const LS_UID_KEY = 'fcm:lastTokenUid';
 
 async function registerSW() {
   // Asegura scope correcto en GitHub Pages
@@ -52,6 +53,7 @@ async function saveToken(uid, token, prevToken){
   }
   await ref.set(update, { merge:true });
   localStorage.setItem(LS_KEY, token);
+  localStorage.setItem(LS_UID_KEY, uid);
 }
 
 async function removeToken(uid, token){
@@ -61,7 +63,10 @@ async function removeToken(uid, token){
       fcmUpdatedAt: new Date()
     }, { merge:true });
   }catch{}
-  if (localStorage.getItem(LS_KEY) === token) localStorage.removeItem(LS_KEY);
+  if (localStorage.getItem(LS_KEY) === token) {
+    localStorage.removeItem(LS_KEY);
+    localStorage.removeItem(LS_UID_KEY);
+  }
 }
 
 // Shows pushes that arrive while the app is open, as a toast. Registered once per page.
@@ -76,7 +81,7 @@ function listenForegroundMessages(){
   });
 }
 
-async function ensureFreshFcmToken(uid){
+async function ensureFreshFcmToken(uid, knownTokens){
   if (!isPushSupported()) return; // navegador no soporta
   // Permiso
   let perm = Notification.permission;
@@ -92,6 +97,15 @@ async function ensureFreshFcmToken(uid){
   const token = await messaging.getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
   if (!token) return;
   const prev = localStorage.getItem(LS_KEY);
+  const prevUid = localStorage.getItem(LS_UID_KEY);
+  // When knownTokens is supplied (from userRef.get()), also confirm the token was not pruned server-side.
+  const hasKnownTokensArg = arguments.length >= 2;
+  const tokenKnownOnServer = !hasKnownTokensArg
+    || Boolean(knownTokens && Object.prototype.hasOwnProperty.call(knownTokens, token) && knownTokens[token]);
+  if (prev === token && prevUid === uid && tokenKnownOnServer) {
+    listenForegroundMessages();
+    return;
+  }
   const prevToken = prev && prev !== token ? prev : undefined;
   await saveToken(uid, token, prevToken);
   listenForegroundMessages();
@@ -106,6 +120,13 @@ async function ensurePushPermissionAndToken(user){
   const reg = window._msgSW || await registerSW();
   const token = await messaging.getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
   if (!token) throw new Error('No se obtuvo token FCM');
+  // Wait for first-time user doc creation before writing fcmTokens on a new account.
+  if (typeof state !== 'undefined' && state?.profileReady && state.currentUser?.uid === user.uid) {
+    const profile = await state.profileReady;
+    if (!profile || state.currentUser?.uid !== user.uid) {
+      throw new Error('No se pudo configurar tu perfil');
+    }
+  }
   const prev = localStorage.getItem(LS_KEY);
   await saveToken(user.uid, token, prev);
   listenForegroundMessages();
