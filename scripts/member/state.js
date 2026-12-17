@@ -7,6 +7,8 @@ function createEmptyHistoryBackfill(){
   return {
     key: '',
     loading: false,
+    monthLoading: false,
+    streakLoading: false,
     monthBookings: [],
     attendanceRecords: {},
     streakAttendedWeeks: [],

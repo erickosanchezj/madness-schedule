@@ -117,6 +117,7 @@ const PRECACHE_URLS = [
   "/scripts/member/screens/class-helpers.js?v=20261119-unslop",
   "/scripts/member/screens/agenda.js?v=20261119-unslop",
   "/scripts/member/screens/history.js?v=20261217-scoped",
+  "/scripts/member/screens/history-backfill.js?v=20261217-scoped",
   "/scripts/member/screens/profile.js?v=20261119-unslop",
   "/scripts/member/screens/class-details.js?v=20261119-unslop",
   "/scripts/member/actions.js?v=20261215-booking",
