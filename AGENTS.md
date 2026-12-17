@@ -68,6 +68,19 @@
 - Local development: serve files from root directory (e.g. `python3 -m http.server 8080`)  
 - Backend deploy: `firebase deploy --only functions,firestore` (no Hosting target)  
   
+# RELEASE CHECKS
+
+- In the PR description, list any Firebase steps required before or after merge.
+  Give the checkout, exact Codespaces command, and how to verify readiness.
+  Use `npx --yes firebase-tools deploy --project madnessscheds --only <exact-targets>`.
+  The maintainer runs production commands. New indexes required by the
+  frontend must show Enabled before merge.
+- When shipped CSS or JavaScript changes, version the affected URLs and
+  update the matching service worker precache entries. For changes that
+  span multiple assets, verify an upgrade from a PWA cached on current main.
+- Run `npm test` and check the user flow affected by the PR. Report the
+  commit tested, the results, and any checks that remain unverified.
+
 # COMMENTS  
 - every file should have clear Header Comments at the top, explaining where the file is, and what it does  
 - all comments should be clear, simple and easy-to-understand  
