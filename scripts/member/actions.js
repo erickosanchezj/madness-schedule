@@ -62,6 +62,9 @@ const app = {
         attachAgendaListeners();
       }
     }
+    if (screen === 'history' && typeof ensureHistoryBackfill === 'function') {
+      ensureHistoryBackfill();
+    }
     render();
     mainContent.scrollTop = 0;
     // Short viewports (<=480px height / 400% zoom) scroll on the document instead of #main-content.

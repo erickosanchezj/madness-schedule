@@ -3,6 +3,19 @@
 // The shared data every member screen reads and updates.
 // RELEVANT FILES: scripts/member/render.js, scripts/member/listeners.js, scripts/member/interactions.js
 
+function createEmptyHistoryBackfill(){
+  return {
+    key: '',
+    loading: false,
+    monthBookings: [],
+    attendanceRecords: {},
+    streakAttendedWeeks: [],
+    coveredFromYMD: '',
+    streakChunksFetched: 0,
+    streakExhausted: false,
+  };
+}
+
 // ---- Estado
 let state = {
   currentUser: null,
@@ -11,6 +24,7 @@ let state = {
   myBookings: [],
   waitlistEntries: [],
   attendanceRecords: {},
+  historyBackfill: createEmptyHistoryBackfill(),
   currentScreen: 'agenda',
   scheduleFilter: 'today',
   selectedClassId: null,

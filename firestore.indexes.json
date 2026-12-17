@@ -1,13 +1,37 @@
-{  
-  "indexes": [  
-    {  
-      "collectionGroup": "waitlists",  
-      "queryScope": "COLLECTION",  
-      "fields": [  
-        { "fieldPath": "classId", "order": "ASCENDING" },  
-        { "fieldPath": "position", "order": "DESCENDING" }  
-      ]  
-    }  
-  ],  
-  "fieldOverrides": []  
+{
+  "indexes": [
+    {
+      "collectionGroup": "waitlists",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "classId", "order": "ASCENDING" },
+        { "fieldPath": "position", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "bookings",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "userId", "order": "ASCENDING" },
+        { "fieldPath": "startAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "waitlists",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "userId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "attendance",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "userId", "order": "ASCENDING" },
+        { "fieldPath": "classDate", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
 }
