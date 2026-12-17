@@ -15,6 +15,10 @@ const AGENDA_SCREENS = ['agenda', 'history', 'classDetails'];
 let unsubClasses=null, unsubMyBookings=null, unsubWaitlist=null, unsubUser=null, unsubDailyMessage=null, unsubAttendance=null, listenersAttached=false;
 let lastAgendaResumeRefreshAt = 0;
 let classesListenerStartedAt = 0;
+let liveBookingsCutoffDate = null;
+let liveAttendanceCutoffYMD = '';
+let attendanceListenerLoaded = false;
+let historyBackfillGeneration = 0;
 let pendingAgendaResumeRefresh = false;
 let resumeRefreshHandlersAttached = false;
 function dayKeyForTimestamp(ms){
@@ -60,6 +64,10 @@ function detachListeners(){
   state.myBookings = [];
   state.waitlistEntries = [];
   state.attendanceRecords = {};
+  historyBackfillGeneration += 1;
+  if (typeof createEmptyHistoryBackfill === 'function') {
+    state.historyBackfill = createEmptyHistoryBackfill();
+  }
   if (state.errors){
     state.errors.classes = false;
     state.errors.bookings = false;
@@ -71,6 +79,9 @@ function detachListeners(){
   scheduleRender();
   listenersAttached=false;
   classesListenerStartedAt = 0;
+  liveBookingsCutoffDate = null;
+  liveAttendanceCutoffYMD = '';
+  attendanceListenerLoaded = false;
   pendingAgendaResumeRefresh=false;
 }
 function refreshAgendaListenersOnResume(force=false){
@@ -170,6 +181,9 @@ function attachAgendaListeners(){
   // Use a 15-day UTC cutoff to cover the 14-day history window across Mexico City timezone boundaries.
   const cutoffDate = new Date(now - MEMBER_HISTORY_LOOKBACK_MS);
   const cutoffYMD = cutoffDate.toISOString().slice(0, 10);
+  liveBookingsCutoffDate = cutoffDate;
+  liveAttendanceCutoffYMD = cutoffYMD;
+  attendanceListenerLoaded = false;
   attachClassesListener(now);
   unsubMyBookings = db.collection('bookings')
     .where('userId', '==', state.currentUser.uid)
@@ -180,6 +194,7 @@ function attachAgendaListeners(){
       state.errors.bookings = false;
       state.myBookings = snap.docs.map(d=>({id:d.id,...d.data()}));
       state.loading.bookings = false;
+      if (state.currentScreen === 'history' && typeof ensureHistoryBackfill === 'function') ensureHistoryBackfill();
       scheduleAgendaDataRender();
     }, err=>{
       state.errors.bookings = true;
@@ -212,9 +227,13 @@ function attachAgendaListeners(){
         records[data.classId] = { status: rawStatus };
       });
       state.attendanceRecords = records;
+      attendanceListenerLoaded = true;
+      if (state.currentScreen === 'history' && typeof ensureHistoryBackfill === 'function') ensureHistoryBackfill();
       scheduleAgendaDataRender();
     }, err => {
+      attendanceListenerLoaded = true;
       console.error('Error asistencia usuario:', err);
+      if (state.currentScreen === 'history' && typeof ensureHistoryBackfill === 'function') ensureHistoryBackfill();
     });
   unsubUser = db.collection('users').doc(state.currentUser.uid)
     .onSnapshot(doc => {
