@@ -73,9 +73,9 @@ Object.assign(AdminPanel, {
           : '<span class="px-2 py-1 rounded-md bg-zinc-700 text-zinc-300 text-xs">Inactivo</span>';
         return `
           <article class="admin-reel-row">
-            <div class="flex items-center gap-2 min-w-0">
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
               <span class="text-zinc-500 text-sm">${i + 1}.</span>
-              <p class="font-semibold truncate">${name}</p>
+              <p class="font-semibold min-w-0">${name}</p>
               ${badge}
               <span class="text-xs text-zinc-400">${window.madnessReel.seconds(reel)} s · ${this.reelFrequencyLabel(reel)}</span>
             </div>

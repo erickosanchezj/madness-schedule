@@ -109,10 +109,10 @@ Object.assign(AdminPanel, {
     const totalMinutes = (this.calendarEndHour - this.calendarStartHour) * 60;
     if (minutesFromStart < 0 || minutesFromStart > totalMinutes) return;
 
-    const hourHeight = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hour-height')) || 64;
     const line = document.createElement('div');
     line.className = 'current-time-line';
-    line.style.top = `${(minutesFromStart / 60) * hourHeight}px`;
+    // Use CSS custom property so the indicator tracks rem-based --hour-height across font scales.
+    line.style.setProperty('--current-time-hour', String(minutesFromStart / 60));
     line.setAttribute('aria-hidden', 'true');
     const todayContainer = dow >= 0 ? this.getCalendarDayContainers()[dow] : null;
     if (todayContainer){
