@@ -88,7 +88,12 @@ function refreshAgendaListenersOnResume(force=false){
   }
 
   const hasListenerError = Boolean(state.errors?.classes || state.errors?.bookings);
-  if (!forceRefresh && !hasListenerError && now - lastAgendaResumeRefreshAt < AGENDA_REFRESH_MIN_MS) return;
+  if (!forceRefresh && !hasListenerError && now - lastAgendaResumeRefreshAt < AGENDA_REFRESH_MIN_MS) {
+    if (typeof pruneExpiredDailyMessages === 'function' && pruneExpiredDailyMessages(now)) {
+      scheduleAgendaDataRender();
+    }
+    return;
+  }
   lastAgendaResumeRefreshAt = now;
 
   if (forceRefresh || hasListenerError) {
@@ -97,7 +102,10 @@ function refreshAgendaListenersOnResume(force=false){
     return;
   }
 
-  // Keep healthy listeners attached; only roll the time-bounded classes query if its window is stale.
+  // Keep healthy listeners attached; prune expired announcements and roll stale classes windows.
+  if (typeof pruneExpiredDailyMessages === 'function') {
+    pruneExpiredDailyMessages(now);
+  }
   if (isClassesWindowStale(now)) {
     attachClassesListener(now);
   }
@@ -196,13 +204,11 @@ function attachAgendaListeners(){
     .limit(10)
     .onSnapshot(snap => {
       const dismissed = readDismissedMessages();
-      // expiresAt is optional; staff set it in the admin so a message hides itself after that day.
-      const expired = msg => msg.expiresAt?.toDate && msg.expiresAt.toDate().getTime() <= Date.now();
       const activeMessages = snap.docs.map(doc => {
         const data = doc.data() || {};
         const rawText = typeof data.message === 'string' ? data.message.trim() : '';
         return { id: doc.id, ...data, message: rawText };
-      }).filter(msg => msg.isActive && msg.message && !expired(msg) && !dismissed.includes(dismissKey(msg)));
+      }).filter(msg => msg.isActive && msg.message && !isDailyMessageExpired(msg) && !dismissed.includes(dismissKey(msg)));
       if (!activeMessages.length){
         stopDailyMessageRotation();
         state.dailyMessage = null;

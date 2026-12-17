@@ -54,6 +54,11 @@ function rememberDismissedMessages(ids){
   try { localStorage.setItem(DISMISSED_MESSAGES_KEY, JSON.stringify(merged)); } catch {}
 }
 
+// expiresAt is optional; staff set it in the admin so a message hides itself after that day.
+function isDailyMessageExpired(msg, now = Date.now()){
+  return Boolean(msg?.expiresAt?.toDate && msg.expiresAt.toDate().getTime() <= now);
+}
+
 function stopDailyMessageRotation(){
   if (dailyMessageRotation.intervalId){
     clearInterval(dailyMessageRotation.intervalId);
@@ -62,6 +67,35 @@ function stopDailyMessageRotation(){
   dailyMessageRotation.messages = [];
   dailyMessageRotation.index = 0;
   dailyMessageRotation.paused = false;
+}
+
+// Removes expired announcements from state and the rotation queue without recreating listeners.
+// Returns true when any cached announcement was removed.
+function pruneExpiredDailyMessages(now = Date.now()){
+  if (dailyMessageRotation.messages.length){
+    const remaining = dailyMessageRotation.messages.filter(msg => !isDailyMessageExpired(msg, now));
+    if (remaining.length === dailyMessageRotation.messages.length) return false;
+    if (!remaining.length){
+      stopDailyMessageRotation();
+      state.dailyMessage = null;
+      return true;
+    }
+    if (remaining.length === 1){
+      stopDailyMessageRotation();
+      state.dailyMessage = remaining[0];
+      return true;
+    }
+    const currentIdx = state.dailyMessage ? remaining.indexOf(state.dailyMessage) : -1;
+    dailyMessageRotation.messages = remaining;
+    dailyMessageRotation.index = currentIdx >= 0 ? currentIdx : 0;
+    state.dailyMessage = remaining[dailyMessageRotation.index];
+    return true;
+  }
+  if (state.dailyMessage && isDailyMessageExpired(state.dailyMessage, now)){
+    state.dailyMessage = null;
+    return true;
+  }
+  return false;
 }
 
 function startDailyMessageRotation(messages){
@@ -77,6 +111,11 @@ function startDailyMessageRotation(messages){
   scheduleAgendaDataRender();
   dailyMessageRotation.intervalId = setInterval(()=>{
     if (dailyMessageRotation.paused || matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('[data-message-id]:hover, [data-message-id]:focus-within')) return;
+    const prevMessage = state.dailyMessage;
+    if (pruneExpiredDailyMessages()){
+      scheduleAgendaDataRender();
+      if (!dailyMessageRotation.intervalId || state.dailyMessage !== prevMessage) return;
+    }
     if (!dailyMessageRotation.messages.length){
       stopDailyMessageRotation();
       return;
