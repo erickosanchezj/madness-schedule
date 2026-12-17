@@ -31,6 +31,15 @@ Object.assign(AdminPanel, {
     if (target.dataset.tab === 'semana' && this.updateCurrentTimeIndicator) {
       this.updateCurrentTimeIndicator();
     }
+
+    // Defer attendance report reads until Reportes is active, and detach when leaving it.
+    if (target.dataset.tab === 'reportes') {
+      if (this.db && this.isAttendancePanelVisible?.() && !this.state.attendanceTickTimer && !this.state.unsubCapacity) {
+        this.startAttendancePolling();
+      }
+    } else if (this.stopAttendancePolling) {
+      this.stopAttendancePolling();
+    }
   },
 
   setupTabs(){

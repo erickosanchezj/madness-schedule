@@ -28,32 +28,93 @@ Object.assign(AdminPanel, {
     return { start, end };
   },
 
+  isAttendancePanelVisible(){
+    const isHidden = (id) => {
+      const el = document.getElementById(id);
+      return Boolean(el && (el.hidden || el.classList?.contains('hidden')));
+    };
+    if (isHidden('admin-panel') || isHidden('panel-reportes')) return false;
+    const body = document.getElementById('attendance-section-body');
+    return Boolean(body && !body.hidden && !body.classList?.contains('hidden'));
+  },
+
+  attendanceRangeQuery(collectionName, start, end){
+    return this.db.collection(collectionName)
+      .where('classDate', '>=', start)
+      .where('classDate', '<=', end);
+  },
+
   startAttendancePolling(){
     this.stopAttendancePolling();
-    this.fetchAttendanceData(true);
+    this.fetchAttendanceData();
     this.state.attendanceTickTimer = setInterval(()=>{ this.updateAttendanceLegend(); }, 1000);
   },
   stopAttendancePolling(){
+    // Bump sequence so any in-flight range fetch discards its stale response.
+    this.state.attendanceFetchSeq = (this.state.attendanceFetchSeq || 0) + 1;
+    this.state.attendanceInFlightKey = '';
+    this.state.latestBookingsSnap = null;
     if (this.state.unsubCapacity){ this.state.unsubCapacity(); this.state.unsubCapacity=null; }
     this.state.attendanceRangeKey = '';
     if (this.state.attendanceTickTimer){ clearInterval(this.state.attendanceTickTimer); this.state.attendanceTickTimer=null; }
   },
 
-  async fetchAttendanceData(){
+  indexAttendanceBookings(bookingsSnap){
+    const bookingsByClass = {};
+    const userStats = new Map();
+    const cancellationsByDay = {};
+    if (!bookingsSnap) return { bookingsByClass, userStats, cancellationsByDay };
+    bookingsSnap.forEach(doc=>{
+      const data = { id:doc.id, ...doc.data() };
+      if (!data.classId) return;
+      (bookingsByClass[data.classId] ||= []).push(data);
+      const userKey = data.userId || data.userEmail || data.userName || data.id;
+      if (!userStats.has(userKey)){
+        userStats.set(userKey,{ count:0, firstDate:data.classDate || '', revenue:0, cancellations:0 });
+      }
+      const stat = userStats.get(userKey);
+      stat.count += 1;
+      if (data.classDate && (!stat.firstDate || data.classDate < stat.firstDate)) stat.firstDate = data.classDate;
+      stat.revenue += this.estimateClassRevenue({ price:data.price },1);
+      if ((data.status && data.status==='cancelled') || data.cancelledAt){
+        stat.cancellations = (stat.cancellations||0)+1;
+        if (data.classDate) cancellationsByDay[data.classDate] = (cancellationsByDay[data.classDate]||0)+1;
+      }
+    });
+    return { bookingsByClass, userStats, cancellationsByDay };
+  },
+
+  applyAttendanceBookingsSnapshot(bookingsSnap, rangeKey){
+    if (this.state.attendanceRangeKey !== rangeKey) return;
+    if (!this.state.attendanceData || this.state.attendanceData.rangeKey !== rangeKey){
+      this.state.latestBookingsSnap = { rangeKey, snap: bookingsSnap };
+      return;
+    }
+    Object.assign(this.state.attendanceData, this.indexAttendanceBookings(bookingsSnap));
+    this.state.attendanceLastAt = Date.now();
+    this.updateAttendanceLegend();
+    if (this.isAttendancePanelVisible()){
+      this.renderAttendanceDashboardFromCache();
+      this.updateCapacityGauge();
+    }
+  },
+
+  async fetchAttendanceData(force = false){
+    const { start, end } = this.getSelectedAttendanceRange();
+    const rangeKey = `${start}__${end}`;
+    if (!force && this.state.attendanceInFlightKey === rangeKey) return;
+    const seq = (this.state.attendanceFetchSeq || 0) + 1;
+    this.state.attendanceFetchSeq = seq;
+    this.state.attendanceInFlightKey = rangeKey;
     this.showDashboardSkeletons();
     const now = Date.now();
-    const { start, end } = this.getSelectedAttendanceRange();
-    this.ensureAttendanceScopedListener(start, end);
+    const initialBookingsPromise = this.ensureAttendanceScopedListener(start, end);
     const report = {};
     const labels = [];
     const aggregateContext = {
-      classPopularity: new Map(),
-      heatmap: {},
-      instructorTotals: {},
+      classPopularity: new Map(), heatmap: {}, instructorTotals: {},
       totals: { revenue:0, target:0, repeat:0, newMembers:0, cancellations:0, noShows:0 }
     };
-    const userStatsMap = new Map();
-    const cancellationsByDay = {};
     const startDate = new Date(`${start}T00:00:00-06:00`);
     const endDate = new Date(`${end}T00:00:00-06:00`);
     for (let dt = new Date(startDate); dt <= endDate; dt.setDate(dt.getDate()+1)){
@@ -69,20 +130,20 @@ Object.assign(AdminPanel, {
       labels.push({ date: dayKey, label: this.dayShortFmt.format(clone) });
     }
     try {
+      // Reuse the listener's initial snapshot on first load/range change; force-refresh queries all 3 collections.
+      const bookingsPromise = initialBookingsPromise || this.attendanceRangeQuery('bookings', start, end).get();
       const [attendanceSnap, classesSnap, bookingsSnap] = await Promise.all([
-        this.db.collection('attendance')
-          .where('classDate','>=',start)
-          .where('classDate','<=',end)
-          .get(),
-        this.db.collection('classes')
-          .where('classDate','>=',start)
-          .where('classDate','<=',end)
-          .get(),
-        this.db.collection('bookings')
-          .where('classDate','>=',start)
-          .where('classDate','<=',end)
-          .get()
+        this.attendanceRangeQuery('attendance', start, end).get(),
+        this.attendanceRangeQuery('classes', start, end).get(),
+        bookingsPromise
       ]);
+
+      if (seq !== this.state.attendanceFetchSeq || !bookingsSnap || !this.isAttendancePanelVisible()) return;
+
+      const effectiveBookingsSnap = this.state.latestBookingsSnap?.rangeKey === rangeKey
+        ? this.state.latestBookingsSnap.snap
+        : bookingsSnap;
+      this.state.latestBookingsSnap = null;
 
       attendanceSnap.forEach(doc=>{
         const rec = doc.data();
@@ -91,8 +152,7 @@ Object.assign(AdminPanel, {
         report[rec.classDate][cat]++;
         const labelBase = rec.classTime ?? rec.className ?? '';
         const key = `${labelBase} - ${rec.className || ''}`.trim();
-        if (!report[rec.classDate].details[cat][key]) report[rec.classDate].details[cat][key] = [];
-        report[rec.classDate].details[cat][key].push(rec.userName || rec.userId || 'Anónimo');
+        (report[rec.classDate].details[cat][key] ||= []).push(rec.userName || rec.userId || 'Anónimo');
       });
 
       const classesByDay = {};
@@ -104,102 +164,85 @@ Object.assign(AdminPanel, {
           data.localDate = this.dateHelper.ymd(startAt);
           data.localTime = this.timeFmt.format(startAt);
         }
-        if (!classesByDay[data.classDate]) classesByDay[data.classDate] = [];
-        classesByDay[data.classDate].push(data);
+        (classesByDay[data.classDate] ||= []).push(data);
       });
 
       const listenerClassesByDay = {};
       this.state.classes.forEach(cls=>{
         const day = cls.localDate || cls.classDate;
         if (!day || !report[day]) return;
-        if (!listenerClassesByDay[day]) listenerClassesByDay[day] = [];
-        listenerClassesByDay[day].push({ ...cls });
+        (listenerClassesByDay[day] ||= []).push({ ...cls });
       });
 
-      const bookingsByClass = {};
-      bookingsSnap.forEach(doc=>{
-        const data = { id:doc.id, ...doc.data() };
-        if (!data.classId) return;
-        if (!bookingsByClass[data.classId]) bookingsByClass[data.classId] = [];
-        bookingsByClass[data.classId].push(data);
-        const userKey = data.userId || data.userEmail || data.userName || data.id;
-        if (!userStatsMap.has(userKey)){
-          userStatsMap.set(userKey,{ count:0, firstDate:data.classDate || '', revenue:0, cancellations:0 });
-        }
-        const stat = userStatsMap.get(userKey);
-        stat.count += 1;
-        if (data.classDate && (!stat.firstDate || data.classDate < stat.firstDate)) stat.firstDate = data.classDate;
-        stat.revenue += this.estimateClassRevenue({ price:data.price },1);
-        if ((data.status && data.status==='cancelled') || data.cancelledAt){
-          stat.cancellations = (stat.cancellations||0)+1;
-          if (data.classDate){ cancellationsByDay[data.classDate] = (cancellationsByDay[data.classDate]||0)+1; }
-        }
-      });
+      const { bookingsByClass, userStats: userStatsMap, cancellationsByDay } = this.indexAttendanceBookings(effectiveBookingsSnap);
 
       const effectiveClassesByDay = {};
       Object.keys(report).forEach(day=>{
-        if (classesByDay[day]?.length){
-          effectiveClassesByDay[day] = classesByDay[day];
-        } else if (listenerClassesByDay[day]?.length){
-          effectiveClassesByDay[day] = listenerClassesByDay[day];
-        } else {
-          effectiveClassesByDay[day] = [];
-        }
+        effectiveClassesByDay[day] = classesByDay[day]?.length ? classesByDay[day]
+          : listenerClassesByDay[day]?.length ? listenerClassesByDay[day] : [];
       });
 
       Object.entries(effectiveClassesByDay).forEach(([day, classList])=>{
         const base = report[day];
         if (!base) return;
         report[day] = this.calculateDaySnapshot({
-          day,
-          base,
-          classList,
-          bookingsByClass,
-          userStats: userStatsMap,
-          cancellationsByDay,
-          aggregates: aggregateContext
+          day, base, classList, bookingsByClass, userStats: userStatsMap,
+          cancellationsByDay, aggregates: aggregateContext
         });
       });
 
       const aggregates = this.buildAttendanceAggregates({ labels, report, aggregateContext, userStats: userStatsMap });
 
       this.state.attendanceData = {
-        report,
-        labels,
-        classesByDay: effectiveClassesByDay,
-        bookingsByClass,
-        userStats: userStatsMap,
-        cancellationsByDay,
-        aggregates
+        rangeKey, report, labels, classesByDay: effectiveClassesByDay,
+        bookingsByClass, userStats: userStatsMap, cancellationsByDay, aggregates
       };
       this.state.attendanceLastAt = now;
       this.updateAttendanceLegend();
     } catch(e){
-      console.error('Error leyendo asistencia:', e);
+      if (seq === this.state.attendanceFetchSeq) console.error('Error leyendo asistencia:', e);
     } finally {
-      this.restoreDashboardContainers();
-      this.renderAttendanceDashboardFromCache();
-      if (this.state.attendanceData){
-        this.updateCapacityGauge();
+      if (seq === this.state.attendanceFetchSeq){
+        this.state.attendanceInFlightKey = '';
+        this.restoreDashboardContainers();
+        if (this.isAttendancePanelVisible()){
+          this.renderAttendanceDashboardFromCache();
+          if (this.state.attendanceData) this.updateCapacityGauge();
+        }
       }
     }
   },
   ensureAttendanceScopedListener(start, end){
     const rangeKey = `${start}__${end}`;
-    if (this.state.attendanceRangeKey === rangeKey && this.state.unsubCapacity){
-      return;
-    }
+    if (this.state.attendanceRangeKey === rangeKey && this.state.unsubCapacity) return null;
     if (this.state.unsubCapacity){
       this.state.unsubCapacity();
       this.state.unsubCapacity = null;
     }
     this.state.attendanceRangeKey = rangeKey;
-    this.state.unsubCapacity = this.db.collection('bookings')
-      .where('classDate', '>=', start)
-      .where('classDate', '<=', end)
-      .onSnapshot(()=>{
-        this.fetchAttendanceData(true);
-      });
+    this.state.latestBookingsSnap = null;
+    let settled = false;
+    let resolveInitial;
+    let rejectInitial;
+    const initialSnapPromise = new Promise((resolve, reject) => {
+      resolveInitial = resolve;
+      rejectInitial = reject;
+    });
+    const rawUnsub = this.attendanceRangeQuery('bookings', start, end).onSnapshot(
+      (snap) => {
+        if (!settled){ settled = true; resolveInitial(snap); return; }
+        this.applyAttendanceBookingsSnapshot(snap, rangeKey);
+      },
+      (err) => {
+        if (!settled){ settled = true; rejectInitial(err); return; }
+        console.error('Error escuchando reservas de asistencia:', err);
+      }
+    );
+    this.state.unsubCapacity = () => {
+      if (!settled){ settled = true; resolveInitial(null); }
+      if (typeof rawUnsub === 'function') rawUnsub();
+    };
+    return initialSnapPromise;
   },
 
   updateAttendanceLegend(){
