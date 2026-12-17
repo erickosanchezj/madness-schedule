@@ -56,25 +56,28 @@ Object.assign(AdminPanel, {
     if (sEl && eEl){
       sEl.value = range.start;
       eEl.value = range.end;
-      sEl.addEventListener('change',()=>this.fetchAttendanceData(true));
-      eEl.addEventListener('change',()=>this.fetchAttendanceData(true));
+      sEl.addEventListener('change',()=>this.fetchAttendanceData());
+      eEl.addEventListener('change',()=>this.fetchAttendanceData());
     }
     if (periodEl){
       periodEl.addEventListener('change',()=>{
         this.state.selectedPeriod = periodEl.value;
-        this.fetchAttendanceData(true);
+        this.renderAttendanceDashboardFromCache();
+        if (this.state.attendanceData) this.updateCapacityGauge();
       });
     }
     if (classFilter){
       classFilter.addEventListener('change',()=>{
         this.state.selectedClassType = classFilter.value;
-        this.fetchAttendanceData(true);
+        this.renderAttendanceDashboardFromCache();
+        if (this.state.attendanceData) this.updateCapacityGauge();
       });
     }
     if (instructorFilter){
       instructorFilter.addEventListener('change',()=>{
         this.state.selectedInstructor = instructorFilter.value;
-        this.fetchAttendanceData(true);
+        this.renderAttendanceDashboardFromCache();
+        if (this.state.attendanceData) this.updateCapacityGauge();
       });
     }
     metricCheckboxes.forEach(meta=>{
@@ -134,7 +137,8 @@ Object.assign(AdminPanel, {
           try {
             await this.loadWeeklyScheduleTemplate();
             this.listenWeeklyClasses();
-            this.startAttendancePolling();
+            // Only start report reads on login if the Reportes tab is already visible (e.g. #reportes).
+            if (this.isAttendancePanelVisible?.()) this.startAttendancePolling();
             this.listenRecentNotifications();
             this.listenDailyMessages();
             this.listenSubscriptionUsers();
@@ -154,6 +158,7 @@ Object.assign(AdminPanel, {
         this.stopTicketPrice();
         this.teardownBookingsListeners();
         if (this.state.unsubClasses) this.state.unsubClasses();
+        this.state.weeklyClassesReady = false;
         this.stopAttendancePolling();
         this.stopTodayAttendance();
         if (this.state.unsubRecentNotifs) this.state.unsubRecentNotifs();

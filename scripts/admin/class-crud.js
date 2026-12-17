@@ -242,7 +242,11 @@ Object.assign(AdminPanel, {
     try{
       await batch.commit();
       this.showToast({ title:'Asistencia guardada' });
-      this.fetchAttendanceData(true);
+      if (this.isAttendancePanelVisible?.()){
+        this.fetchAttendanceData(true);
+      } else {
+        this.state.attendanceData = null;
+      }
       this.hideClassModal();
     }catch(e){
       this.showToast({ title:'Error al guardar', message:e.message, variant:'error' });

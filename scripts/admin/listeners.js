@@ -23,15 +23,19 @@ Object.assign(AdminPanel, {
     }
 
     this.state.weekDates = weekDates;
+    this.state.weeklyClassesReady = false;
 
     if (this.state.unsubClasses) this.state.unsubClasses();
 
     if (!weekDates.length){
       this.state.classes = [];
+      this.state.weeklyClassesReady = true;
+      this.syncWeeklyClassesIntoAttendanceCache?.();
       this.mountBookingsListenersForVisibleClasses();
       this.mountWaitlistListenersForVisibleClasses();
       this.renderAll();
       this.renderAttendanceDashboardFromCache();
+      if (this.isAttendancePanelVisible?.() && this.state.attendanceData) this.updateCapacityGauge?.();
       return;
     }
 
@@ -49,11 +53,14 @@ Object.assign(AdminPanel, {
           }
           return data;
         });
+        this.state.weeklyClassesReady = true;
+        this.syncWeeklyClassesIntoAttendanceCache?.();
         this.mountBookingsListenersForVisibleClasses();
         this.mountWaitlistListenersForVisibleClasses();
         this.renderAll();
         this.refreshAttendanceFilters();
         this.renderAttendanceDashboardFromCache();
+        if (this.isAttendancePanelVisible?.() && this.state.attendanceData) this.updateCapacityGauge?.();
       }, err=>{
         console.error(err);
         this.showToast({ title:'Error listando clases', message: err.message, variant:'error' });
