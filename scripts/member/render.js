@@ -19,7 +19,7 @@ function render(){
   const replaceMarkup = () => {
     mainContent.innerHTML = `<div class="max-w-md mx-auto">${content}</div>`;
     mainContent.querySelector('.class-detail-feedback')?.append(toastEl);
-    lucide.createIcons();
+    lucide.createIcons({ root: mainContent });
     syncBookingActionButtons();
   };
   if (typeof window !== 'undefined' && window.madnessA11y?.withPreservedFocus) {

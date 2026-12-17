@@ -33,6 +33,19 @@ function isClassesWindowStale(now){
   if (now - classesListenerStartedAt > CLASSES_WINDOW_MAX_AGE_MS) return true;
   return dayKeyForTimestamp(classesListenerStartedAt) !== dayKeyForTimestamp(now);
 }
+// Stable comparison key for a single class, booking, or waitlist doc.
+function docSignature(value){
+  if (value === null || value === undefined) return String(value);
+  if (typeof value !== 'object') return JSON.stringify(value);
+  if (typeof value.toMillis === 'function') return `ts:${value.toMillis()}`;
+  if (typeof value.toDate === 'function') return `ts:${value.toDate().getTime()}`;
+  if (value instanceof Date) return `date:${value.getTime()}`;
+  if (Array.isArray(value)) return `[${value.map(docSignature).join(',')}]`;
+  return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${docSignature(value[k])}`).join(',')}}`;
+}
+function selectedDetailsUnchanged(prevDoc, nextDoc, statusChanged = false){
+  return state.currentScreen === 'classDetails' && !statusChanged && docSignature(prevDoc) === docSignature(nextDoc);
+}
 // Subscribes or replaces only the time-bounded classes listener without clearing cached state.
 function attachClassesListener(now = Date.now()){
   if (unsubClasses){ try{unsubClasses();}catch{}; unsubClasses=null; }
@@ -40,15 +53,18 @@ function attachClassesListener(now = Date.now()){
   const nowMinus5 = new Date(now - 5 * 60 * 1000);
   unsubClasses = db.collection('classes').where('startAt','>=',nowMinus5).orderBy('startAt','asc').limit(100)
     .onSnapshot(snap=>{
+      const prevClass = state.currentScreen === 'classDetails' ? state.classes.find(c => c.id === state.selectedClassId) : null;
+      const statusChanged = state.loading.classes || state.errors.classes;
       state.errors.classes = false;
       state.classes = snap.docs.map(d=>({id:d.id,...d.data()}));
       state.loading.classes = false;
-      scheduleAgendaDataRender();
+      if (selectedDetailsUnchanged(prevClass, state.classes.find(c => c.id === state.selectedClassId), statusChanged)) return;
+      scheduleRenderFor('classes');
     }, err=>{
       state.errors.classes = true;
       console.error('Error clases:', err);
       state.loading.classes = false;
-      scheduleAgendaDataRender();
+      scheduleRenderFor('classes');
     });
 }
 function detachListeners(){
@@ -106,7 +122,7 @@ function refreshAgendaListenersOnResume(force=false){
   const hasListenerError = Boolean(state.errors?.classes || state.errors?.bookings);
   if (!forceRefresh && !hasListenerError && now - lastAgendaResumeRefreshAt < AGENDA_REFRESH_MIN_MS) {
     if (typeof pruneExpiredDailyMessages === 'function' && pruneExpiredDailyMessages(now)) {
-      scheduleAgendaDataRender();
+      scheduleRenderFor('dailyMessage');
     }
     return;
   }
@@ -125,10 +141,10 @@ function refreshAgendaListenersOnResume(force=false){
   if (isClassesWindowStale(now)) {
     attachClassesListener(now);
   }
-  scheduleAgendaDataRender();
+  scheduleRenderFor('classes');
 }
 // Copies subscription, TotalPass and strike fields from the user doc into state.
-// Returns true only when one of the six UI fields changed, so metadata-only snapshots skip re-renders.
+// Returns affected render slices when UI fields changed, or null on metadata-only snapshots.
 function applyUserData(data){
   const source = data || {};
   const nextIsTotalPass = !!source.totalPass;
@@ -157,11 +173,11 @@ function applyUserData(data){
     ? nextGraceUntil.getTime()
     : null;
 
-  const changed = state.isTotalPass !== nextIsTotalPass
-    || state.subscriptionType !== nextSubscriptionType
+  const totalPassChanged = state.isTotalPass !== nextIsTotalPass;
+  const subscriptionChanged = state.subscriptionType !== nextSubscriptionType
     || state.subscriptionStatus !== nextSubscriptionStatus
-    || prevGraceMs !== nextGraceMs
-    || state.cancellationStrikes !== nextCancellationStrikes
+    || prevGraceMs !== nextGraceMs;
+  const strikesChanged = state.cancellationStrikes !== nextCancellationStrikes
     || state.isBlacklisted !== nextIsBlacklisted;
 
   state.isTotalPass = nextIsTotalPass;
@@ -170,13 +186,18 @@ function applyUserData(data){
   state.subscriptionGraceUntil = nextGraceUntil;
   state.cancellationStrikes = nextCancellationStrikes;
   state.isBlacklisted = nextIsBlacklisted;
-  return changed;
+
+  const slices = [];
+  if (totalPassChanged) slices.push('userTotalPass');
+  if (subscriptionChanged) slices.push('userSubscription');
+  if (strikesChanged) slices.push('userStrikes');
+  return slices.length ? slices : null;
 }
 function attachAgendaListeners(){
   if (listenersAttached || !state.currentUser) return;
   state.loading.classes = true;
   state.loading.bookings = true;
-  scheduleAgendaDataRender();
+  scheduleRenderFor('classes');
   const now = Date.now();
   // Use a 15-day UTC cutoff to cover the 14-day history window across Mexico City timezone boundaries.
   const cutoffDate = new Date(now - MEMBER_HISTORY_LOOKBACK_MS);
@@ -191,16 +212,19 @@ function attachAgendaListeners(){
     .orderBy('startAt', 'desc')
     .limit(MEMBER_BOOKINGS_LIMIT)
     .onSnapshot(snap=>{
+      const prevBooking = state.currentScreen === 'classDetails' ? state.myBookings.find(b => b.classId === state.selectedClassId) : null;
+      const statusChanged = state.loading.bookings || state.errors.bookings;
       state.errors.bookings = false;
       state.myBookings = snap.docs.map(d=>({id:d.id,...d.data()}));
       state.loading.bookings = false;
       if (state.currentScreen === 'history' && typeof ensureHistoryBackfill === 'function') ensureHistoryBackfill();
-      scheduleAgendaDataRender();
+      if (selectedDetailsUnchanged(prevBooking, state.myBookings.find(b => b.classId === state.selectedClassId), statusChanged)) return;
+      scheduleRenderFor('bookings');
     }, err=>{
       state.errors.bookings = true;
       console.error('Error mis reservas:', err);
       state.loading.bookings = false;
-      scheduleAgendaDataRender();
+      scheduleRenderFor('bookings');
     });
   unsubWaitlist = db.collection('waitlists')
     .where('userId', '==', state.currentUser.uid)
@@ -208,8 +232,10 @@ function attachAgendaListeners(){
     .orderBy('createdAt', 'desc')
     .limit(MEMBER_WAITLISTS_LIMIT)
     .onSnapshot(snap => {
+      const prevWait = state.currentScreen === 'classDetails' ? state.waitlistEntries.find(w => w.classId === state.selectedClassId) : null;
       state.waitlistEntries = snap.docs.map(d=>({id:d.id,...d.data()}));
-      scheduleAgendaDataRender();
+      if (selectedDetailsUnchanged(prevWait, state.waitlistEntries.find(w => w.classId === state.selectedClassId))) return;
+      scheduleRenderFor('waitlist');
     }, err => {
       console.error('Error lista de espera:', err);
     });
@@ -229,7 +255,7 @@ function attachAgendaListeners(){
       state.attendanceRecords = records;
       attendanceListenerLoaded = true;
       if (state.currentScreen === 'history' && typeof ensureHistoryBackfill === 'function') ensureHistoryBackfill();
-      scheduleAgendaDataRender();
+      scheduleRenderFor('attendance');
     }, err => {
       attendanceListenerLoaded = true;
       console.error('Error asistencia usuario:', err);
@@ -237,7 +263,8 @@ function attachAgendaListeners(){
     });
   unsubUser = db.collection('users').doc(state.currentUser.uid)
     .onSnapshot(doc => {
-      if (applyUserData(doc.data() || {})) scheduleRender();
+      const changedSlices = applyUserData(doc.data() || {});
+      if (changedSlices) changedSlices.forEach(scheduleRenderFor);
     });
   unsubDailyMessage = db.collection('dailyMessages')
     .orderBy('createdAt', 'desc')
@@ -252,13 +279,13 @@ function attachAgendaListeners(){
       if (!activeMessages.length){
         stopDailyMessageRotation();
         state.dailyMessage = null;
-        scheduleAgendaDataRender();
+        scheduleRenderFor('dailyMessage');
         return;
       }
       if (activeMessages.length === 1){
         stopDailyMessageRotation();
         state.dailyMessage = activeMessages[0];
-        scheduleAgendaDataRender();
+        scheduleRenderFor('dailyMessage');
         return;
       }
       startDailyMessageRotation(activeMessages);
@@ -266,7 +293,7 @@ function attachAgendaListeners(){
       console.error('Error mensaje diario:', err);
       stopDailyMessageRotation();
       state.dailyMessage = null;
-      scheduleAgendaDataRender();
+      scheduleRenderFor('dailyMessage');
     });
   listenersAttached=true;
 }

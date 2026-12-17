@@ -122,12 +122,12 @@ function startDailyMessageRotation(messages){
   }
   dailyMessageRotation.index = 0;
   state.dailyMessage = dailyMessageRotation.messages[0];
-  scheduleAgendaDataRender();
+  scheduleRenderFor('dailyMessage');
   dailyMessageRotation.intervalId = setInterval(()=>{
     if (dailyMessageRotation.paused || matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('[data-message-id]:hover, [data-message-id]:focus-within')) return;
     const prevMessage = state.dailyMessage;
     if (pruneExpiredDailyMessages()){
-      scheduleAgendaDataRender();
+      scheduleRenderFor('dailyMessage');
       if (!dailyMessageRotation.intervalId || state.dailyMessage !== prevMessage) return;
     }
     if (!dailyMessageRotation.messages.length){
@@ -136,7 +136,7 @@ function startDailyMessageRotation(messages){
     }
     dailyMessageRotation.index = (dailyMessageRotation.index + 1) % dailyMessageRotation.messages.length;
     state.dailyMessage = dailyMessageRotation.messages[dailyMessageRotation.index];
-    scheduleAgendaDataRender();
+    scheduleRenderFor('dailyMessage');
   }, DAILY_MESSAGE_ROTATION_MS);
 }
 
@@ -163,9 +163,20 @@ function scheduleRender(){
   renderQueued=true;
   requestAnimationFrame(()=>{ renderQueued=false; render(); });
 }
-function scheduleAgendaDataRender(){
-  // Agenda data can update in the background, but Perfil should not rebuild for it.
-  if (['agenda','history','classDetails'].includes(state.currentScreen)) scheduleRender();
+// Maps each state slice to the screens that actually read it.
+const SLICE_SCREENS = {
+  dailyMessage: ['agenda'],
+  attendance: ['history'],
+  waitlist: ['agenda', 'classDetails'],
+  classes: ['agenda', 'history', 'classDetails'],
+  bookings: ['agenda', 'history', 'classDetails'],
+  userTotalPass: ['history', 'profile'],
+  userSubscription: ['profile', 'classDetails'],
+  userStrikes: ['profile']
+};
+function scheduleRenderFor(slice){
+  const screens = SLICE_SCREENS[slice];
+  if (screens && screens.includes(state.currentScreen)) scheduleRender();
 }
 
 // Screen via querystring

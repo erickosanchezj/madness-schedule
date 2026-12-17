@@ -19,7 +19,9 @@ function startAuthGate(){
         const docSnap = await userRef.get();
         if (state.currentUser?.uid !== user.uid) return null;
         const existingData = docSnap.exists ? (docSnap.data() || {}) : {};
-        if (applyUserData(existingData)) scheduleRender();
+        const changedSlices = applyUserData(existingData);
+        if (Array.isArray(changedSlices)) changedSlices.forEach(scheduleRenderFor);
+        else if (changedSlices) scheduleRender();
 
         if (!docSnap.exists){
           try{
@@ -189,5 +191,5 @@ function renderAuthScreen(isLogin=true){
 
     authButton.onclick = () => app.handleAuth(isLogin);
     document.getElementById('auth-toggle').onclick = (e)=>{ e.preventDefault(); renderAuthScreen(!isLogin); };
-    lucide.createIcons();
+    lucide.createIcons({ root: authContainer });
   }
