@@ -34,6 +34,7 @@ const AdminPanel = {
     attendanceFetchSeq: 0,
     attendanceInFlightKey: '',
     latestBookingsSnap: null,
+    weeklyClassesReady: false,
     userSearchResults: [], // the member open in the detail card (0 or 1 docs)
     todayAttendance: new Set(), // ids of today's classes that already have attendance saved
     todayAttendanceKey: '',

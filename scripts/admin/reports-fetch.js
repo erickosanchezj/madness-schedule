@@ -84,13 +84,31 @@ Object.assign(AdminPanel, {
     return { bookingsByClass, userStats, cancellationsByDay };
   },
 
+  syncWeeklyClassesIntoAttendanceCache(){
+    const data = this.state.attendanceData;
+    const weekDates = this.state.weekDates;
+    if (!this.state.weeklyClassesReady || !data?.classesByDay || !data?.report || !Array.isArray(weekDates) || !weekDates.length) return;
+    const byDay = {};
+    weekDates.forEach(day => {
+      if (Object.prototype.hasOwnProperty.call(data.report, day)) byDay[day] = [];
+    });
+    if (!Object.keys(byDay).length) return;
+    (this.state.classes || []).forEach(cls => {
+      const day = cls.classDate || cls.localDate;
+      if (day && byDay[day]) byDay[day].push({ ...cls });
+    });
+    Object.entries(byDay).forEach(([day, list]) => { data.classesByDay[day] = list; });
+  },
+
   applyAttendanceBookingsSnapshot(bookingsSnap, rangeKey){
     if (this.state.attendanceRangeKey !== rangeKey) return;
-    if (!this.state.attendanceData || this.state.attendanceData.rangeKey !== rangeKey){
+    // Queue live snapshots while this range is still loading so in-flight reads cannot overwrite them.
+    if (this.state.attendanceInFlightKey === rangeKey || !this.state.attendanceData || this.state.attendanceData.rangeKey !== rangeKey){
       this.state.latestBookingsSnap = { rangeKey, snap: bookingsSnap };
       return;
     }
     Object.assign(this.state.attendanceData, this.indexAttendanceBookings(bookingsSnap));
+    this.syncWeeklyClassesIntoAttendanceCache();
     this.state.attendanceLastAt = Date.now();
     this.updateAttendanceLegend();
     if (this.isAttendancePanelVisible()){
@@ -169,16 +187,18 @@ Object.assign(AdminPanel, {
 
       const listenerClassesByDay = {};
       this.state.classes.forEach(cls=>{
-        const day = cls.localDate || cls.classDate;
+        const day = cls.classDate || cls.localDate;
         if (!day || !report[day]) return;
         (listenerClassesByDay[day] ||= []).push({ ...cls });
       });
 
       const { bookingsByClass, userStats: userStatsMap, cancellationsByDay } = this.indexAttendanceBookings(effectiveBookingsSnap);
 
+      const weekDateSet = this.state.weeklyClassesReady ? new Set(this.state.weekDates || []) : null;
       const effectiveClassesByDay = {};
       Object.keys(report).forEach(day=>{
-        effectiveClassesByDay[day] = classesByDay[day]?.length ? classesByDay[day]
+        effectiveClassesByDay[day] = weekDateSet?.has(day) ? (listenerClassesByDay[day] || [])
+          : classesByDay[day]?.length ? classesByDay[day]
           : listenerClassesByDay[day]?.length ? listenerClassesByDay[day] : [];
       });
 

@@ -158,6 +158,7 @@ Object.assign(AdminPanel, {
         this.stopTicketPrice();
         this.teardownBookingsListeners();
         if (this.state.unsubClasses) this.state.unsubClasses();
+        this.state.weeklyClassesReady = false;
         this.stopAttendancePolling();
         this.stopTodayAttendance();
         if (this.state.unsubRecentNotifs) this.state.unsubRecentNotifs();
