@@ -18,8 +18,8 @@ test('styles/app.css has no @import rules and both HTML entry points link tokens
 
   for (const file of ['index.html', 'admin.html']) {
     const html = read(file);
-    const tokensIdx = html.indexOf('<link rel="stylesheet" href="./styles/tokens.css?v=20261024-shell">');
-    const appIdx = html.indexOf('<link rel="stylesheet" href="./styles/app.css?v=20261119-clean">');
+    const tokensIdx = html.search(/<link rel="stylesheet" href="\.\/styles\/tokens\.css(\?v=[^"]+)?">/);
+    const appIdx = html.search(/<link rel="stylesheet" href="\.\/styles\/app\.css(\?v=[^"]+)?">/);
     assert.ok(tokensIdx !== -1, `${file} must link tokens.css directly`);
     assert.ok(appIdx !== -1, `${file} must link app.css`);
     assert.ok(tokensIdx < appIdx, `${file} must link tokens.css before app.css`);
@@ -242,8 +242,8 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
   listeners.get('install')({ waitUntil: (p) => waitPromises.push(p) });
   await Promise.all(waitPromises);
   assert.equal(skippedWaiting, true);
-  assert.ok(cacheStore.get('madness-shell-v2')?.has('/styles/tokens.css?v=20261024-shell'));
-  assert.ok(cacheStore.get('madness-shell-v2')?.has('/scripts/member/main.js'));
+  assert.ok(cacheStore.get('madness-shell-v3')?.has('/styles/tokens.css?v=20261217-rem'));
+  assert.ok(cacheStore.get('madness-shell-v3')?.has('/scripts/member/main.js'));
 
   // 2. Activate prunes old cache buckets and calls clients.claim()
   waitPromises.length = 0;
@@ -251,7 +251,7 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
   await Promise.all(waitPromises);
   assert.equal(claimedClients, true);
   assert.equal(cacheStore.has('madness-shell-old'), false);
-  assert.equal(cacheStore.has('madness-shell-v2'), true);
+  assert.equal(cacheStore.has('madness-shell-v3'), true);
 
   // 3. Bypass non-GET and all third-party origins
   const bypassCases = [
@@ -276,20 +276,20 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
   let swrResponse;
   const bgWaits = [];
   listeners.get('fetch')({
-    request: { method: 'GET', url: 'https://madness.chinito.cc/styles/app.css?v=20261119-clean', mode: 'no-cors' },
+    request: { method: 'GET', url: 'https://madness.chinito.cc/styles/app.css?v=20261217-rem', mode: 'no-cors' },
     respondWith: (p) => { swrResponse = p; },
     waitUntil: (p) => bgWaits.push(p),
   });
   const firstRes = await swrResponse;
-  assert.equal(firstRes.body, 'cached:/styles/app.css?v=20261119-clean');
+  assert.equal(firstRes.body, 'cached:/styles/app.css?v=20261217-rem');
   const swrDone = Promise.all(bgWaits).then(() => { waitSettled = true; });
   await tick();
   assert.equal(waitSettled, false, 'event.waitUntil must wait for cache.put to complete');
   releasePut();
   await swrDone;
   assert.equal(
-    cacheStore.get('madness-shell-v2').get('/styles/app.css?v=20261119-clean').body,
-    'network:https://madness.chinito.cc/styles/app.css?v=20261119-clean'
+    cacheStore.get('madness-shell-v3').get('/styles/app.css?v=20261217-rem').body,
+    'network:https://madness.chinito.cc/styles/app.css?v=20261217-rem'
   );
 
   // 5. Cache-miss asset and online navigation keep cache.put in event.waitUntil and survive storage errors

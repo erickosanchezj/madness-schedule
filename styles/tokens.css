@@ -26,7 +26,8 @@
   --space-md: 16px; --space-lg: 24px; --space-xl: 40px;
   --space-2xl: 64px; --space-3xl: 96px;
   --radius-input: 10px; --radius-card: 16px;
-  --nav-height: 72px;
+  --nav-height: 4.5rem;
+  --text-wrap-safe: anywhere;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --dur-micro: 120ms;

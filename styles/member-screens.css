@@ -4,9 +4,9 @@
 /* RELEVANT FILES: scripts/member/screens/agenda.js, scripts/member/screens/history.js, scripts/member/screens/profile.js, styles/member-shell.css */
 
 /* ---------- Agenda ---------- */
-body[data-app='member'] .agenda-hello { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); }
+body[data-app='member'] .agenda-hello { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-sm); }
 body[data-app='member'] .agenda-hello h1 { font-size: 1.75rem; line-height: 1.15; text-shadow: 0 0 24px rgb(219 62 177 / 12%); }
-body[data-app='member'] .agenda-hello time { color: var(--color-muted); font-size: .875rem; white-space: nowrap; }
+body[data-app='member'] .agenda-hello time { color: var(--color-muted); font-size: .875rem; white-space: normal; }
 body[data-app='member'] .agenda-eyebrow { margin-bottom: var(--space-xs); color: var(--madness-green); font-size: .75rem !important; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 
 /* Next booked class: photo card with a dark gradient so the text stays readable. */
@@ -42,7 +42,7 @@ body[data-app='member'] .day-chip[aria-pressed='true'] small { color: var(--colo
 
 /* Compact schedule rows: time column + card. The whole row opens the class screen. */
 body[data-app='member'] .schedule-list { display: grid; gap: 10px; }
-body[data-app='member'] .schedule-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; width: 100%; text-align: left; color: var(--color-ink); }
+body[data-app='member'] .schedule-row { display: grid; grid-template-columns: minmax(3.5rem, auto) minmax(0, 1fr); gap: 10px; width: 100%; text-align: left; color: var(--color-ink); }
 body[data-app='member'] .schedule-time { padding-top: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 body[data-app='member'] .schedule-card {
   display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); padding: 10px 12px;
@@ -54,7 +54,7 @@ body[data-app='member'] .schedule-info { min-width: 0; }
 body[data-app='member'] .schedule-name { display: block; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 body[data-app='member'] .schedule-name span { color: var(--color-muted); font-weight: 400; font-size: .875rem; }
 body[data-app='member'] .schedule-status { font-size: .8125rem; font-weight: 600; }
-body[data-app='member'] .schedule-soon { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: rgb(68 214 44 / 16%); color: var(--madness-green); font-size: .75rem; font-weight: 700; white-space: nowrap; }
+body[data-app='member'] .schedule-soon { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: rgb(68 214 44 / 16%); color: var(--madness-green); font-size: .75rem; font-weight: 700; white-space: normal; }
 body[data-app='member'] .schedule-chev { width: 20px; height: 20px; color: var(--color-muted); }
 /* Status colors, shared by Agenda rows and the class screen */
 body[data-app='member'] .is-ok { color: var(--madness-green); }
@@ -123,12 +123,12 @@ body[data-app='member'] .agenda-screen, body[data-app='member'] .history-screen,
 body[data-app='member'] .profile-me { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 14px; }
 body[data-app='member'] .profile-avatar { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; object-fit: cover; background: linear-gradient(135deg, var(--color-accent), #7c1f63); color: var(--color-accent-ink); font: 400 1.75rem/1 var(--font-display); }
 body[data-app='member'] .profile-me h1 { font-size: 1.375rem; line-height: 1.2; overflow-wrap: anywhere; }
-body[data-app='member'] .profile-me p { overflow: hidden; color: var(--color-muted); font-size: .875rem; text-overflow: ellipsis; white-space: nowrap; }
+body[data-app='member'] .profile-me p { color: var(--color-muted); font-size: .875rem; overflow-wrap: var(--text-wrap-safe, anywhere); }
 body[data-app='member'] .profile-icon-btn { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--color-rule); border-radius: 12px; color: var(--color-ink-2); }
 body[data-app='member'] .profile-icon-btn svg { width: 18px; height: 18px; }
-body[data-app='member'] .profile-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+body[data-app='member'] .profile-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); }
 body[data-app='member'] .profile-screen .history-panel h2 { font-size: 1rem; font-weight: 700; }
-body[data-app='member'] .profile-tag { padding: 3px 10px; border-radius: 999px; font-size: .8125rem; font-weight: 700; white-space: nowrap; }
+body[data-app='member'] .profile-tag { padding: 3px 10px; border-radius: 999px; font-size: .8125rem; font-weight: 700; white-space: normal; }
 body[data-app='member'] .profile-tag.is-ok { background: rgb(68 214 44 / 16%); color: var(--madness-green); }
 body[data-app='member'] .profile-tag.is-warn { background: rgb(252 211 77 / 16%); color: var(--color-warning); }
 body[data-app='member'] .profile-tag.is-bad { background: rgb(253 164 175 / 16%); color: #fda4af; }
