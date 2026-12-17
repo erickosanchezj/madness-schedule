@@ -91,7 +91,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // -------- App shell cache (stale-while-revalidate for assets, network-first for navigations) --------
-const SHELL_CACHE = "madness-shell-v1";
+const SHELL_CACHE = "madness-shell-v2";
 const PRECACHE_URLS = [
   "/",
   "/index.html",
@@ -109,19 +109,19 @@ const PRECACHE_URLS = [
   "/scripts/app-accessibility.js",
   "/scripts/member/firebase.js",
   "/scripts/member/helpers.js?v=20261215-webp",
-  "/scripts/member/state.js?v=20261119-hp",
-  "/scripts/member/listeners.js?v=20261119-hp",
+  "/scripts/member/state.js?v=20261217-scoped",
+  "/scripts/member/listeners.js?v=20261217-scoped",
   "/scripts/member/push.js",
-  "/scripts/member/auth.js",
-  "/scripts/member/render.js?v=20261215-booking",
+  "/scripts/member/auth.js?v=20261217-scoped",
+  "/scripts/member/render.js?v=20261217-scoped",
   "/scripts/member/screens/class-helpers.js?v=20261119-unslop",
   "/scripts/member/screens/agenda.js?v=20261119-unslop",
-  "/scripts/member/screens/history.js?v=20261119-unslop",
+  "/scripts/member/screens/history.js?v=20261217-scoped",
   "/scripts/member/screens/profile.js?v=20261119-unslop",
   "/scripts/member/screens/class-details.js?v=20261119-unslop",
   "/scripts/member/actions.js?v=20261215-booking",
   "/scripts/member/interactions.js?v=20261215-booking",
-  "/scripts/member/modal.js",
+  "/scripts/member/modal.js?v=20261217-scoped",
   "/scripts/member/main.js",
   "/images/icon-192x192.png",
 ];
