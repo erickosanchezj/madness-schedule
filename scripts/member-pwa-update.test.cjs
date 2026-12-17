@@ -195,9 +195,12 @@ test('index.html local assets match service-worker.js PRECACHE_URLS verbatim', (
   }
 });
 
-test('PWA cached on main updates via fresh script URLs, loads reservations, prunes v1 cache, and works offline', async () => {
+test('PWA cached on main updates via fresh script URLs, loads reservations, prunes old cache, and works offline', async () => {
   const swSource = read('service-worker.js');
-  const mainSwSource = swSource.replace('madness-shell-v2', 'madness-shell-v1');
+  const cacheNameMatch = swSource.match(/const SHELL_CACHE = "([^"]+)";/);
+  assert.ok(cacheNameMatch, 'SHELL_CACHE must exist in service-worker.js');
+  const currentCache = cacheNameMatch[1];
+  const mainSwSource = swSource.replace(currentCache, 'madness-shell-v1');
   const makeResp = (body) => ({ ok: true, type: 'basic', body, clone() { return this; } });
 
   // Seed madness-shell-v1 with main's stale pre-PR script URLs (where scheduleRenderFor did not exist).
@@ -239,12 +242,12 @@ test('PWA cached on main updates via fresh script URLs, loads reservations, prun
   assert.match(agendaHtml, /CrossFit/);
   assert.match(agendaHtml, /Reservada/);
 
-  // 2. New PR service worker installs madness-shell-v2 and prunes madness-shell-v1.
+  // 2. New PR service worker installs currentCache and prunes madness-shell-v1.
   const newSw = loadServiceWorker(swSource, cacheStore, readFromDisk);
   await newSw.runLifecycle('install');
   await newSw.runLifecycle('activate');
   assert.equal(cacheStore.has('madness-shell-v1'), false, 'activate must prune madness-shell-v1');
-  assert.equal(cacheStore.has('madness-shell-v2'), true, 'install must populate madness-shell-v2');
+  assert.equal(cacheStore.has(currentCache), true, `install must populate ${currentCache}`);
 
   // 3. Offline boot from madness-shell-v2 still loads reservations cleanly.
   const offlineSw = loadServiceWorker(swSource, cacheStore, async () => { throw new Error('offline'); });
