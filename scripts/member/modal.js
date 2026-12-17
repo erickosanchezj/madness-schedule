@@ -55,7 +55,7 @@ function showModal({success, title, message, buttons}){
   }
   requestAnimationFrame(()=>modalContent.querySelector('button')?.focus());
   setTimeout(()=>modalContent.classList.remove('scale-95','opacity-0'),10);
-  lucide.createIcons();
+  lucide.createIcons({ root: modalContent });
 }
 function hideModal(){
   const spinnerVisible = typeof loadingSpinner !== 'undefined' && loadingSpinner && !loadingSpinner.classList.contains('hidden');
@@ -74,15 +74,15 @@ function hideModal(){
   setTimeout(()=>{
     genericModal.classList.add('hidden');
     genericModal.close();
-    app.navigateTo(leavingClassDetails ? 'agenda' : state.currentScreen);
     if (leavingClassDetails) {
+      app.navigateTo('agenda');
       if (typeof mainContent.focus === 'function') {
         try { mainContent.focus({ preventScroll: true }); } catch { mainContent.focus(); }
       }
       return;
     }
     if (returnEl?.isConnected && typeof returnEl.focus === 'function') {
-      returnEl.focus();
+      try { returnEl.focus({ preventScroll: true }); } catch { returnEl.focus(); }
     } else if (!(typeof window !== 'undefined' && window.madnessA11y?.restoreFocusDescriptor?.(returnDescriptor, document))) {
       if (typeof mainContent.focus === 'function') {
         try { mainContent.focus({ preventScroll: true }); } catch { mainContent.focus(); }

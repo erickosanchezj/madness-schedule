@@ -113,7 +113,7 @@ function ensureHistoryBackfill(){
   const generation = typeof historyBackfillGeneration === 'number' ? historyBackfillGeneration : 0;
   const isStale = () => state.currentUser?.uid !== uid || (typeof historyBackfillGeneration === 'number' ? historyBackfillGeneration : 0) !== generation;
   backfill.loading = true;
-  scheduleAgendaDataRender();
+  scheduleRenderFor('attendance');
 
   return (async () => {
     try {
@@ -164,12 +164,12 @@ function ensureHistoryBackfill(){
         streakAttendedWeeks: [...streakWeeks], coveredFromYMD,
         streakChunksFetched: chunksFetched, streakExhausted: chunksFetched >= HISTORY_STREAK_MAX_CHUNKS,
       };
-      scheduleAgendaDataRender();
+      scheduleRenderFor('attendance');
     } catch (err) {
       console.error('Error cargando resumen de historial:', err);
       if (isStale()) return;
       if (state.historyBackfill) state.historyBackfill.loading = false;
-      scheduleAgendaDataRender();
+      scheduleRenderFor('attendance');
     }
   })();
 }

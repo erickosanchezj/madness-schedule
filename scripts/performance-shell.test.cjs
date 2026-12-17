@@ -57,19 +57,19 @@ test('index.html has zero parser-blocking external scripts and preserves deferre
     'https://www.gstatic.com/firebasejs/10.12.5/firebase-functions-compat.js',
     './scripts/member/firebase.js',
     './scripts/member/helpers.js?v=20261215-webp',
-    './scripts/member/state.js?v=20261119-hp',
-    './scripts/member/listeners.js?v=20261119-hp',
+    './scripts/member/state.js?v=20261217-scoped',
+    './scripts/member/listeners.js?v=20261217-scoped',
     './scripts/member/push.js',
-    './scripts/member/auth.js',
-    './scripts/member/render.js?v=20261215-booking',
+    './scripts/member/auth.js?v=20261217-scoped',
+    './scripts/member/render.js?v=20261217-scoped',
     './scripts/member/screens/class-helpers.js?v=20261119-unslop',
     './scripts/member/screens/agenda.js?v=20261119-unslop',
-    './scripts/member/screens/history.js?v=20261119-unslop',
+    './scripts/member/screens/history.js?v=20261217-scoped',
     './scripts/member/screens/profile.js?v=20261119-unslop',
     './scripts/member/screens/class-details.js?v=20261119-unslop',
     './scripts/member/actions.js?v=20261215-booking',
     './scripts/member/interactions.js?v=20261215-booking',
-    './scripts/member/modal.js',
+    './scripts/member/modal.js?v=20261217-scoped',
     './scripts/member/main.js',
   ];
   assert.deepEqual(srcs, expectedOrder);
@@ -242,8 +242,8 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
   listeners.get('install')({ waitUntil: (p) => waitPromises.push(p) });
   await Promise.all(waitPromises);
   assert.equal(skippedWaiting, true);
-  assert.ok(cacheStore.get('madness-shell-v1')?.has('/styles/tokens.css?v=20261024-shell'));
-  assert.ok(cacheStore.get('madness-shell-v1')?.has('/scripts/member/main.js'));
+  assert.ok(cacheStore.get('madness-shell-v2')?.has('/styles/tokens.css?v=20261024-shell'));
+  assert.ok(cacheStore.get('madness-shell-v2')?.has('/scripts/member/main.js'));
 
   // 2. Activate prunes old cache buckets and calls clients.claim()
   waitPromises.length = 0;
@@ -251,7 +251,7 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
   await Promise.all(waitPromises);
   assert.equal(claimedClients, true);
   assert.equal(cacheStore.has('madness-shell-old'), false);
-  assert.equal(cacheStore.has('madness-shell-v1'), true);
+  assert.equal(cacheStore.has('madness-shell-v2'), true);
 
   // 3. Bypass non-GET and all third-party origins
   const bypassCases = [
@@ -288,7 +288,7 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
   releasePut();
   await swrDone;
   assert.equal(
-    cacheStore.get('madness-shell-v1').get('/styles/app.css?v=20261119-clean').body,
+    cacheStore.get('madness-shell-v2').get('/styles/app.css?v=20261119-clean').body,
     'network:https://madness.chinito.cc/styles/app.css?v=20261119-clean'
   );
 

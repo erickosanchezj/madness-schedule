@@ -218,7 +218,7 @@ test('user snapshot listener skips scheduleRender on metadata-only updates and r
   const ctx = {
     console, Date,
     state: {
-      currentUser: { uid: 'u1' }, currentScreen: 'agenda',
+      currentUser: { uid: 'u1' }, currentScreen: 'profile',
       isTotalPass: false, subscriptionType: 'monthly', subscriptionStatus: 'paid',
       subscriptionGraceUntil: new Date('2026-12-20T00:00:00Z'), cancellationStrikes: 1, isBlacklisted: false,
       errors: {}, loading: { classes: true, bookings: true },
@@ -227,7 +227,10 @@ test('user snapshot listener skips scheduleRender on metadata-only updates and r
       ? { doc: () => ({ onSnapshot: cb => { userSnapshotCb = cb; return () => {}; } }) }
       : noopQuery) },
     scheduleRender() { renders += 1; },
-    scheduleAgendaDataRender() {}, stopDailyMessageRotation() {},
+    scheduleRenderFor(slice) {
+      if (slice.startsWith('user')) renders += 1;
+    },
+    stopDailyMessageRotation() {},
     readDismissedMessages: () => [], dismissKey: () => '', startDailyMessageRotation() {},
   };
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../scripts/member/listeners.js'), 'utf8'), ctx);
