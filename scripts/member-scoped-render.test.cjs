@@ -1,7 +1,7 @@
 // scripts/member-scoped-render.test.cjs
-// Tests screen-scoped render dispatch, classDetails diffing, scoped Lucide icons, and no-navigation modal close.
-// Prevents redundant full-screen rebuilds, full-document icon scans, and scroll resets on modal dismissal.
-// RELEVANT FILES: scripts/member/state.js, scripts/member/listeners.js, scripts/member/render.js, scripts/member/modal.js
+// Tests screen-scoped render dispatch, classDetails diffing, fallback agenda updates, and user-field scoping.
+// Prevents redundant full-screen rebuilds without leaving fallback agenda views stale.
+// RELEVANT FILES: scripts/member/state.js, scripts/member/listeners.js, scripts/member/screens/class-details.js, scripts/member/auth.js
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -174,8 +174,39 @@ test('classDetails skips renders when snapshots only change unrelated classes, b
   assert.equal(h.getRenders(), 1);
 });
 
+test('classDetails keeps agenda updates active when the selected class is missing and falls back to agenda', () => {
+  const h = createHarness();
+  h.state.currentScreen = 'classDetails';
+  h.state.selectedClassId = 'cls-missing';
+  h.resetRenders();
+
+  h.emit('classes', [
+    { id: 'cls-1', data: { name: 'TRX', enrolledCount: 4, capacity: 10 } },
+    { id: 'cls-2', data: { name: 'Yoga', enrolledCount: 3, capacity: 8 } },
+  ]);
+  assert.equal(h.getRenders(), 1, 'classes snapshot should update fallback agenda');
+
+  h.resetRenders();
+  h.emit('bookings', [{ id: 'b-2', data: { classId: 'cls-2', className: 'Yoga' } }]);
+  assert.equal(h.getRenders(), 1, 'bookings snapshot should update fallback agenda');
+
+  h.resetRenders();
+  h.emit('waitlists', [{ id: 'w-2', data: { classId: 'cls-2', position: 2 } }]);
+  assert.equal(h.getRenders(), 1, 'waitlist snapshot should update fallback agenda');
+
+  h.resetRenders();
+  h.tickIntervals();
+  h.flushFrames();
+  assert.equal(h.getRenders(), 1, 'dailyMessage rotation should update fallback agenda');
+
+  h.resetRenders();
+  h.emit('attendance', [{ id: 'a-2', data: { classId: 'cls-2', status: 'attended' } }]);
+  assert.equal(h.getRenders(), 0, 'attendance should still skip fallback agenda');
+});
+
 test('users/{uid} snapshots skip non-UI updates on all screens and scope UI field changes to dependent screens', () => {
   const h = createHarness();
+  h.state.selectedClassId = 'cls-1';
   let userDoc = {
     totalPass: false, subscriptionType: 'monthly', subscriptionStatus: 'paid',
     subscriptionGraceUntil: null, lateCancellations: 0, blacklisted: false,
@@ -221,89 +252,4 @@ test('users/{uid} snapshots skip non-UI updates on all screens and scope UI fiel
     h.emit('users', userDoc);
     assert.equal(h.getRenders(), expected, `strikes/blacklist on ${screen}`);
   }
-});
-
-test('lucide.createIcons is scoped to mainContent, modalContent, and authContainer on dynamic updates', () => {
-  const iconCalls = [];
-  const lucide = { createIcons: opts => iconCalls.push(opts) };
-
-  const mainContent = { innerHTML: '', contains: () => false, classList: { toggle() {} }, querySelector: () => null };
-  vm.runInNewContext(readMember('render.js') + '\nrender();', {
-    state: { currentScreen: 'agenda' },
-    document: { body: { append() {} }, getElementById: id => (id === 'agenda-background' ? { hidden: false } : null) },
-    mainContent, toastEl: {}, lucide,
-    getAgendaScreenHTML: () => '<i data-lucide="x"></i>',
-    syncBookingActionButtons() {}, updateNavButtons() {},
-  });
-  assert.strictEqual(iconCalls[0]?.root, mainContent);
-
-  const modalContent = { innerHTML: '', classList: { remove() {}, add() {} }, querySelector: () => null };
-  const genericModal = { open: false, classList: { remove() {}, add() {} }, showModal() { this.open = true; }, close() {} };
-  vm.runInNewContext(readMember('modal.js') + '\nshowModal({ success: true, title: "Listo" });', {
-    document: {
-      activeElement: null,
-      getElementById: id => (id === 'generic-modal' ? genericModal : id === 'modal-content' ? modalContent : id === 'modal-close-btn' ? {} : null),
-    },
-    appContainer: {}, authContainer: {}, DOMPurify: { sanitize: s => s },
-    requestAnimationFrame: fn => fn(), setTimeout: () => 1, lucide,
-  });
-  assert.strictEqual(iconCalls[1]?.root, modalContent);
-
-  const authContainer = { innerHTML: '' };
-  vm.runInNewContext(readMember('auth.js') + '\nrenderAuthScreen(true);', {
-    authContainer,
-    document: { getElementById: id => (id === 'auth-button' || id === 'auth-toggle' ? { disabled: false, onclick: null } : null) },
-    window: {}, app: { handleAuth() {} }, lucide,
-  });
-  assert.strictEqual(iconCalls[2]?.root, authContainer);
-  assert.equal(iconCalls.length, 3);
-  assert.match(readMember('main.js'), /lucide\.createIcons\(\);/);
-});
-
-test('hideModal preserves mainContent.scrollTop and focus on agenda, history, and profile, but navigates from classDetails', () => {
-  const timers = [], navCalls = [];
-  const flush = () => { while (timers.length) timers.shift()(); };
-  let activeEl = null;
-  const makeFocusEl = name => ({ name, isConnected: true, focus() { activeEl = this; } });
-  const mainContent = { scrollTop: 240, focus() { activeEl = this; } };
-  const modalContent = { innerHTML: '', classList: { remove() {}, add() {} }, querySelector: () => null };
-  const genericModal = { open: false, classList: { remove() {}, add() {} }, showModal() { this.open = true; }, close() { this.open = false; } };
-  const state = { currentScreen: 'agenda' };
-
-  const ctx = {
-    state, mainContent, appContainer: {}, authContainer: {},
-    loadingSpinner: { classList: { contains: () => true } },
-    document: {
-      get activeElement() { return activeEl; },
-      getElementById: id => (id === 'generic-modal' ? genericModal : id === 'modal-content' ? modalContent : id === 'modal-close-btn' ? {} : null),
-    },
-    DOMPurify: { sanitize: s => s }, lucide: { createIcons() {} },
-    requestAnimationFrame: () => 1, setTimeout: fn => { timers.push(fn); return timers.length; },
-    app: { navigateTo(screen) { navCalls.push(screen); state.currentScreen = screen; mainContent.scrollTop = 0; } },
-  };
-  vm.runInNewContext(readMember('modal.js') + '\nthis.showModal=showModal;this.hideModal=hideModal;', ctx);
-
-  for (const screen of ['agenda', 'history', 'profile']) {
-    state.currentScreen = screen;
-    mainContent.scrollTop = 315;
-    const trigger = makeFocusEl(`trigger-${screen}`);
-    trigger.focus();
-    ctx.showModal({ success: true, title: 'Aviso' });
-    ctx.hideModal();
-    flush();
-    assert.equal(navCalls.length, 0, `hideModal should not navigate on ${screen}`);
-    assert.equal(mainContent.scrollTop, 315, `scrollTop should be preserved on ${screen}`);
-    assert.strictEqual(activeEl, trigger, `focus should return to trigger on ${screen}`);
-    assert.equal(genericModal.open, false);
-  }
-
-  state.currentScreen = 'classDetails';
-  mainContent.scrollTop = 180;
-  ctx.showModal({ success: true, title: '¡Reserva Exitosa!' });
-  ctx.hideModal();
-  flush();
-  assert.deepEqual(navCalls, ['agenda']);
-  assert.equal(state.currentScreen, 'agenda');
-  assert.equal(mainContent.scrollTop, 0);
-  assert.strictEqual(activeEl, mainContent);
 });

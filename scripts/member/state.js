@@ -174,9 +174,15 @@ const SLICE_SCREENS = {
   userSubscription: ['profile', 'classDetails'],
   userStrikes: ['profile']
 };
+function hasSelectedClass(){
+  return Boolean(state.selectedClassId && Array.isArray(state.classes) && state.classes.some(c => c.id === state.selectedClassId));
+}
+function activeRenderScreen(){
+  return state.currentScreen === 'classDetails' && !hasSelectedClass() ? 'agenda' : state.currentScreen;
+}
 function scheduleRenderFor(slice){
   const screens = SLICE_SCREENS[slice];
-  if (screens && screens.includes(state.currentScreen)) scheduleRender();
+  if (screens && screens.includes(activeRenderScreen())) scheduleRender();
 }
 
 // Screen via querystring

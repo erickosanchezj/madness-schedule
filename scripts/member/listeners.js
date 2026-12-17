@@ -44,7 +44,8 @@ function docSignature(value){
   return `{${Object.keys(value).sort().map(k => `${JSON.stringify(k)}:${docSignature(value[k])}`).join(',')}}`;
 }
 function selectedDetailsUnchanged(prevDoc, nextDoc, statusChanged = false){
-  return state.currentScreen === 'classDetails' && !statusChanged && docSignature(prevDoc) === docSignature(nextDoc);
+  const hasSelected = typeof hasSelectedClass === 'function' ? hasSelectedClass() : Boolean(state.selectedClassId && state.classes?.some(c => c.id === state.selectedClassId));
+  return state.currentScreen === 'classDetails' && hasSelected && !statusChanged && docSignature(prevDoc) === docSignature(nextDoc);
 }
 // Subscribes or replaces only the time-bounded classes listener without clearing cached state.
 function attachClassesListener(now = Date.now()){
@@ -166,12 +167,8 @@ function applyUserData(data){
   const nextCancellationStrikes = Number.isFinite(strikesRaw) && strikesRaw > 0 ? strikesRaw : 0;
   const nextIsBlacklisted = source.blacklisted === true;
 
-  const prevGraceMs = state.subscriptionGraceUntil instanceof Date && !Number.isNaN(state.subscriptionGraceUntil.getTime())
-    ? state.subscriptionGraceUntil.getTime()
-    : null;
-  const nextGraceMs = nextGraceUntil instanceof Date && !Number.isNaN(nextGraceUntil.getTime())
-    ? nextGraceUntil.getTime()
-    : null;
+  const prevGraceMs = state.subscriptionGraceUntil instanceof Date && !Number.isNaN(state.subscriptionGraceUntil.getTime()) ? state.subscriptionGraceUntil.getTime() : null;
+  const nextGraceMs = nextGraceUntil instanceof Date && !Number.isNaN(nextGraceUntil.getTime()) ? nextGraceUntil.getTime() : null;
 
   const totalPassChanged = state.isTotalPass !== nextIsTotalPass;
   const subscriptionChanged = state.subscriptionType !== nextSubscriptionType
