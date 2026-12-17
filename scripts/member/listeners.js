@@ -5,11 +5,43 @@
 
 // Firestore listeners
 const AGENDA_REFRESH_MIN_MS = 60000;
+const CLASSES_WINDOW_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 const AGENDA_SCREENS = ['agenda', 'history', 'classDetails'];
 let unsubClasses=null, unsubMyBookings=null, unsubWaitlist=null, unsubUser=null, unsubDailyMessage=null, unsubAttendance=null, listenersAttached=false;
 let lastAgendaResumeRefreshAt = 0;
+let classesListenerStartedAt = 0;
 let pendingAgendaResumeRefresh = false;
 let resumeRefreshHandlersAttached = false;
+function dayKeyForTimestamp(ms){
+  const dt = new Date(ms);
+  if (typeof dateHelper !== 'undefined' && typeof dateHelper.getYYYYMMDD === 'function') {
+    return dateHelper.getYYYYMMDD(dt);
+  }
+  return `${dt.getFullYear()}-${dt.getMonth()}-${dt.getDate()}`;
+}
+function isClassesWindowStale(now){
+  if (!classesListenerStartedAt) return true;
+  if (now - classesListenerStartedAt > CLASSES_WINDOW_MAX_AGE_MS) return true;
+  return dayKeyForTimestamp(classesListenerStartedAt) !== dayKeyForTimestamp(now);
+}
+// Subscribes or replaces only the time-bounded classes listener without clearing cached state.
+function attachClassesListener(now = Date.now()){
+  if (unsubClasses){ try{unsubClasses();}catch{}; unsubClasses=null; }
+  classesListenerStartedAt = now;
+  const nowMinus5 = new Date(now - 5 * 60 * 1000);
+  unsubClasses = db.collection('classes').where('startAt','>=',nowMinus5).orderBy('startAt','asc').limit(100)
+    .onSnapshot(snap=>{
+      state.errors.classes = false;
+      state.classes = snap.docs.map(d=>({id:d.id,...d.data()}));
+      state.loading.classes = false;
+      scheduleAgendaDataRender();
+    }, err=>{
+      state.errors.classes = true;
+      console.error('Error clases:', err);
+      state.loading.classes = false;
+      scheduleAgendaDataRender();
+    });
+}
 function detachListeners(){
   if (unsubClasses){ try{unsubClasses();}catch{}; unsubClasses=null; }
   if (unsubMyBookings){ try{unsubMyBookings();}catch{}; unsubMyBookings=null; }
@@ -23,16 +55,22 @@ function detachListeners(){
   state.myBookings = [];
   state.waitlistEntries = [];
   state.attendanceRecords = {};
+  if (state.errors){
+    state.errors.classes = false;
+    state.errors.bookings = false;
+  }
   if (state.loading){
     state.loading.classes = true;
     state.loading.bookings = true;
   }
   scheduleRender();
   listenersAttached=false;
+  classesListenerStartedAt = 0;
   pendingAgendaResumeRefresh=false;
 }
 function refreshAgendaListenersOnResume(force=false){
   if (!state.currentUser) return;
+  const forceRefresh = force === true;
 
   const isAgendaScreen = AGENDA_SCREENS.includes(state.currentScreen);
   if (!isAgendaScreen) {
@@ -41,12 +79,37 @@ function refreshAgendaListenersOnResume(force=false){
   }
 
   const now = Date.now();
-  if (!force && now - lastAgendaResumeRefreshAt < AGENDA_REFRESH_MIN_MS) return;
-  lastAgendaResumeRefreshAt = now;
   pendingAgendaResumeRefresh = false;
 
-  if (listenersAttached) detachListeners();
-  attachAgendaListeners();
+  if (!listenersAttached) {
+    lastAgendaResumeRefreshAt = now;
+    attachAgendaListeners();
+    return;
+  }
+
+  const hasListenerError = Boolean(state.errors?.classes || state.errors?.bookings);
+  if (!forceRefresh && !hasListenerError && now - lastAgendaResumeRefreshAt < AGENDA_REFRESH_MIN_MS) {
+    if (typeof pruneExpiredDailyMessages === 'function' && pruneExpiredDailyMessages(now)) {
+      scheduleAgendaDataRender();
+    }
+    return;
+  }
+  lastAgendaResumeRefreshAt = now;
+
+  if (forceRefresh || hasListenerError) {
+    detachListeners();
+    attachAgendaListeners();
+    return;
+  }
+
+  // Keep healthy listeners attached; prune expired announcements and roll stale classes windows.
+  if (typeof pruneExpiredDailyMessages === 'function') {
+    pruneExpiredDailyMessages(now);
+  }
+  if (isClassesWindowStale(now)) {
+    attachClassesListener(now);
+  }
+  scheduleAgendaDataRender();
 }
 // Copies subscription, TotalPass and strike fields from the user doc into state.
 // Returns true only when one of the six UI fields changed, so metadata-only snapshots skip re-renders.
@@ -98,19 +161,7 @@ function attachAgendaListeners(){
   state.loading.classes = true;
   state.loading.bookings = true;
   scheduleAgendaDataRender();
-  const nowMinus5 = new Date(Date.now()-5*60*1000);
-  unsubClasses = db.collection('classes').where('startAt','>=',nowMinus5).orderBy('startAt','asc').limit(100)
-    .onSnapshot(snap=>{
-      state.errors.classes = false;
-      state.classes = snap.docs.map(d=>({id:d.id,...d.data()}));
-      state.loading.classes = false;
-      scheduleAgendaDataRender();
-    }, err=>{
-      state.errors.classes = true;
-      console.error('Error clases:', err);
-      state.loading.classes = false;
-      scheduleAgendaDataRender();
-    });
+  attachClassesListener(Date.now());
   unsubMyBookings = db.collection('bookings').where('userId','==',state.currentUser.uid)
     .onSnapshot(snap=>{
       state.errors.bookings = false;
@@ -153,13 +204,11 @@ function attachAgendaListeners(){
     .limit(10)
     .onSnapshot(snap => {
       const dismissed = readDismissedMessages();
-      // expiresAt is optional; staff set it in the admin so a message hides itself after that day.
-      const expired = msg => msg.expiresAt?.toDate && msg.expiresAt.toDate().getTime() <= Date.now();
       const activeMessages = snap.docs.map(doc => {
         const data = doc.data() || {};
         const rawText = typeof data.message === 'string' ? data.message.trim() : '';
         return { id: doc.id, ...data, message: rawText };
-      }).filter(msg => msg.isActive && msg.message && !expired(msg) && !dismissed.includes(dismissKey(msg)));
+      }).filter(msg => msg.isActive && msg.message && !isDailyMessageExpired(msg) && !dismissed.includes(dismissKey(msg)));
       if (!activeMessages.length){
         stopDailyMessageRotation();
         state.dailyMessage = null;
