@@ -7,6 +7,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const HISTORY_STREAK_CHUNK_DAYS = 56; // 8 weeks per bounded attendance query
 const HISTORY_STREAK_CHUNK_LIMIT = 200;
 const HISTORY_STREAK_MAX_CHUNKS = 10; // Caps streak backfill at ~80 consecutive weeks
+const HISTORY_STREAK_WAVE_SIZE = 3; // Parallel 56-day streak queries per wave
 
 // Attendance of one booking: 'att' (attended), 'abs' (absence recorded) or 'none' (staff did not take attendance).
 function historyStatus(booking){
@@ -112,7 +113,9 @@ function ensureHistoryBackfill(){
 
   const generation = typeof historyBackfillGeneration === 'number' ? historyBackfillGeneration : 0;
   const isStale = () => state.currentUser?.uid !== uid || (typeof historyBackfillGeneration === 'number' ? historyBackfillGeneration : 0) !== generation;
-  backfill.loading = true;
+  backfill.monthLoading = needsMonthBackfill;
+  backfill.streakLoading = needsStreakBackfill;
+  backfill.loading = needsMonthBackfill || needsStreakBackfill;
   scheduleRenderFor('attendance');
 
   return (async () => {
@@ -122,6 +125,14 @@ function ensureHistoryBackfill(){
       const streakWeeks = new Set(isSameBase ? backfill.streakAttendedWeeks : []);
       let coveredFromYMD = currentCovered;
       let chunksFetched = isSameBase ? Number(backfill.streakChunksFetched || 0) : 0;
+      const commitBackfill = (monthLoading, streakLoading) => {
+        state.historyBackfill = {
+          key: baseKey, loading: monthLoading || streakLoading, monthLoading, streakLoading,
+          monthBookings, attendanceRecords: extraAttendance, streakAttendedWeeks: [...streakWeeks],
+          coveredFromYMD, streakChunksFetched: chunksFetched, streakExhausted: chunksFetched >= HISTORY_STREAK_MAX_CHUNKS,
+        };
+        scheduleRenderFor('attendance');
+      };
 
       if (needsMonthBackfill) {
         const queries = [];
@@ -136,10 +147,23 @@ function ensureHistoryBackfill(){
         if (monthStartYMD < cutoffYMD) {
           queries.push(
             fetchAttendanceRange(uid, monthStartYMD, cutoffYMD, typeof MEMBER_ATTENDANCE_LIMIT === 'number' ? MEMBER_ATTENDANCE_LIMIT : 100)
-              .then(snap => { collectAttendanceDocs(snap, extraAttendance, streakWeeks); coveredFromYMD = monthStartYMD; })
+              .then(snap => { collectAttendanceDocs(snap, extraAttendance, streakWeeks); })
+          );
+        }
+        // Run the first 56-day streak chunk alongside the month batch when the streak crosses cutoffYMD.
+        const firstStreakEndYMD = monthStartYMD < cutoffYMD ? monthStartYMD : coveredFromYMD;
+        const firstStreakStartYMD = shiftYMD(firstStreakEndYMD, -HISTORY_STREAK_CHUNK_DAYS);
+        const runFirstStreakChunk = needsStreakBackfill && chunksFetched < HISTORY_STREAK_MAX_CHUNKS;
+        if (runFirstStreakChunk) {
+          queries.push(
+            fetchAttendanceRange(uid, firstStreakStartYMD, firstStreakEndYMD, HISTORY_STREAK_CHUNK_LIMIT)
+              .then(snap => { collectAttendanceDocs(snap, null, streakWeeks); })
           );
         }
         await Promise.all(queries);
+        if (isStale()) return;
+        if (runFirstStreakChunk) { coveredFromYMD = firstStreakStartYMD; chunksFetched += 1; }
+        else if (monthStartYMD < cutoffYMD) { coveredFromYMD = monthStartYMD; }
         for (const b of monthBookings) {
           const start = classStart(b);
           if (Number.isNaN(start.getTime())) continue;
@@ -149,26 +173,38 @@ function ensureHistoryBackfill(){
       }
 
       const combinedWeeks = new Set([...knownWeeks, ...streakWeeks]);
-      while (chunksFetched < HISTORY_STREAK_MAX_CHUNKS && findStreakBreakWeek(combinedWeeks, todayYMD) < coveredFromYMD) {
-        const chunkStartYMD = shiftYMD(coveredFromYMD, -HISTORY_STREAK_CHUNK_DAYS);
-        const snap = await fetchAttendanceRange(uid, chunkStartYMD, coveredFromYMD, HISTORY_STREAK_CHUNK_LIMIT);
-        collectAttendanceDocs(snap, null, streakWeeks);
+      const needsMoreStreak = () => chunksFetched < HISTORY_STREAK_MAX_CHUNKS && findStreakBreakWeek(combinedWeeks, todayYMD) < coveredFromYMD;
+      // Render monthly totals immediately while any extra streak waves finish in the background.
+      if (needsMonthBackfill && needsMoreStreak()) commitBackfill(false, true);
+
+      // Fetch remaining streak chunks in parallel waves of 3 bounded 56-day queries.
+      while (needsMoreStreak()) {
+        const waveCount = Math.min(HISTORY_STREAK_WAVE_SIZE, HISTORY_STREAK_MAX_CHUNKS - chunksFetched);
+        const waveRanges = [];
+        let cursorYMD = coveredFromYMD;
+        for (let i = 0; i < waveCount; i += 1) {
+          const startYMD = shiftYMD(cursorYMD, -HISTORY_STREAK_CHUNK_DAYS);
+          waveRanges.push([startYMD, cursorYMD]);
+          cursorYMD = startYMD;
+        }
+        const snaps = await Promise.all(waveRanges.map(([s, e]) => fetchAttendanceRange(uid, s, e, HISTORY_STREAK_CHUNK_LIMIT)));
+        if (isStale()) return;
+        snaps.forEach(snap => collectAttendanceDocs(snap, null, streakWeeks));
         streakWeeks.forEach(wk => combinedWeeks.add(wk));
-        coveredFromYMD = chunkStartYMD;
-        chunksFetched += 1;
+        coveredFromYMD = cursorYMD;
+        chunksFetched += waveCount;
       }
 
       if (isStale()) return;
-      state.historyBackfill = {
-        key: baseKey, loading: false, monthBookings, attendanceRecords: extraAttendance,
-        streakAttendedWeeks: [...streakWeeks], coveredFromYMD,
-        streakChunksFetched: chunksFetched, streakExhausted: chunksFetched >= HISTORY_STREAK_MAX_CHUNKS,
-      };
-      scheduleRenderFor('attendance');
+      commitBackfill(false, false);
     } catch (err) {
       console.error('Error cargando resumen de historial:', err);
       if (isStale()) return;
-      if (state.historyBackfill) state.historyBackfill.loading = false;
+      if (state.historyBackfill) {
+        state.historyBackfill.loading = false;
+        state.historyBackfill.monthLoading = false;
+        state.historyBackfill.streakLoading = false;
+      }
       scheduleRenderFor('attendance');
     }
   })();
@@ -191,12 +227,13 @@ function getHistoryScreenHTML(){
   const header = `<header class="agenda-hello"><h1 class="heading-display">Tu historial</h1><time>${DOMPurify.sanitize(month)}</time></header>`;
   const wrap = body => `<div class="history-screen screen-layout p-6 space-y-6">${header}${body}</div>`;
   if (state.errors.bookings) return wrap('<div class="card-panel p-4" role="alert"><p>No pudimos cargar tu historial. Revisa tu conexión.</p><button type="button" data-action="retry-agenda" class="btn-primary px-4 mt-3">Reintentar</button></div>');
-  if (state.loading?.bookings || state.historyBackfill?.loading) return wrap(skeletonLoaders.bookingCard());
+  if (state.loading?.bookings) return wrap(skeletonLoaders.bookingCard());
 
   // Finished bookings (class already ended), newest first.
   const finished = getFinishedHistoryItems(now);
 
   if (!finished.length){
+    if (state.historyBackfill?.monthLoading) return wrap(skeletonLoaders.bookingCard());
     return wrap(`
       <div class="history-panel history-empty">
         <p>Todavía no tienes clases terminadas.</p>
@@ -243,15 +280,19 @@ function historySummaryHTML(finished){
           <span class="history-dot${top ? ` is-${top}` : ''}" aria-hidden="true">${day.length > 1 ? day.length : ''}</span><span aria-hidden="true">${letter}</span><span class="sr-only">${label}</span></li>`;
   }).join('');
 
+  const monthLoading = Boolean(state.historyBackfill?.monthLoading);
+  const streakLoading = Boolean(state.historyBackfill?.streakLoading);
+  const pendingValue = '<b class="animate-pulse" aria-busy="true" aria-label="Cargando">…</b>';
+
   return `
       <section aria-labelledby="month-title">
         <h2 id="month-title" class="agenda-eyebrow">Este mes</h2>
         <div class="history-panel">
-          <p class="history-big"><b>${attended}</b><span>${attended === 1 ? 'clase a la que asististe' : 'clases a las que asististe'}</span></p>
+          <p class="history-big">${monthLoading ? pendingValue : `<b>${attended}</b>`}<span>${monthLoading ? 'clases a las que asististe' : attended === 1 ? 'clase a la que asististe' : 'clases a las que asististe'}</span></p>
           <ul class="class-facts history-facts">
-            <li class="class-fact"><small>Reservas</small><b>${thisMonth.length}</b></li>
-            <li class="class-fact"><small>Faltas</small><b>${absent}</b></li>
-            <li class="class-fact"><small>Racha</small><b>${streak ? `${streak} sem.` : '—'}</b></li>
+            <li class="class-fact"><small>Reservas</small>${monthLoading ? pendingValue : `<b>${thisMonth.length}</b>`}</li>
+            <li class="class-fact"><small>Faltas</small>${monthLoading ? pendingValue : `<b>${absent}</b>`}</li>
+            <li class="class-fact"><small>Racha</small>${streakLoading ? pendingValue : `<b>${streak ? `${streak} sem.` : '—'}</b>`}</li>
           </ul>
           <ul class="history-strip" aria-label="Asistencia de los últimos 14 días">${strip}</ul>
           <p class="history-legend" aria-hidden="true"><span><i class="is-att"></i>Asististe</span><span><i class="is-abs"></i>Falta</span><span><i class="is-none"></i>Sin registro</span><span><i></i>Sin clase</span></p>
