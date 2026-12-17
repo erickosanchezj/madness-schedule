@@ -6,6 +6,11 @@
 // Firestore listeners
 const AGENDA_REFRESH_MIN_MS = 60000;
 const CLASSES_WINDOW_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const MEMBER_HISTORY_LOOKBACK_DAYS = 15;
+const MEMBER_HISTORY_LOOKBACK_MS = MEMBER_HISTORY_LOOKBACK_DAYS * 24 * 60 * 60 * 1000;
+const MEMBER_BOOKINGS_LIMIT = 100;
+const MEMBER_WAITLISTS_LIMIT = 50;
+const MEMBER_ATTENDANCE_LIMIT = 100;
 const AGENDA_SCREENS = ['agenda', 'history', 'classDetails'];
 let unsubClasses=null, unsubMyBookings=null, unsubWaitlist=null, unsubUser=null, unsubDailyMessage=null, unsubAttendance=null, listenersAttached=false;
 let lastAgendaResumeRefreshAt = 0;
@@ -161,8 +166,16 @@ function attachAgendaListeners(){
   state.loading.classes = true;
   state.loading.bookings = true;
   scheduleAgendaDataRender();
-  attachClassesListener(Date.now());
-  unsubMyBookings = db.collection('bookings').where('userId','==',state.currentUser.uid)
+  const now = Date.now();
+  // Use a 15-day UTC cutoff to cover the 14-day history window across Mexico City timezone boundaries.
+  const cutoffDate = new Date(now - MEMBER_HISTORY_LOOKBACK_MS);
+  const cutoffYMD = cutoffDate.toISOString().slice(0, 10);
+  attachClassesListener(now);
+  unsubMyBookings = db.collection('bookings')
+    .where('userId', '==', state.currentUser.uid)
+    .where('startAt', '>=', cutoffDate)
+    .orderBy('startAt', 'desc')
+    .limit(MEMBER_BOOKINGS_LIMIT)
     .onSnapshot(snap=>{
       state.errors.bookings = false;
       state.myBookings = snap.docs.map(d=>({id:d.id,...d.data()}));
@@ -176,12 +189,20 @@ function attachAgendaListeners(){
     });
   unsubWaitlist = db.collection('waitlists')
     .where('userId', '==', state.currentUser.uid)
+    .where('createdAt', '>=', cutoffDate)
+    .orderBy('createdAt', 'desc')
+    .limit(MEMBER_WAITLISTS_LIMIT)
     .onSnapshot(snap => {
       state.waitlistEntries = snap.docs.map(d=>({id:d.id,...d.data()}));
       scheduleAgendaDataRender();
+    }, err => {
+      console.error('Error lista de espera:', err);
     });
   unsubAttendance = db.collection('attendance')
     .where('userId', '==', state.currentUser.uid)
+    .where('classDate', '>=', cutoffYMD)
+    .orderBy('classDate', 'desc')
+    .limit(MEMBER_ATTENDANCE_LIMIT)
     .onSnapshot(snap => {
       const records = {};
       snap.forEach(doc => {
