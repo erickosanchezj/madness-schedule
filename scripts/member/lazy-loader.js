@@ -3,7 +3,7 @@
 // Keeps secondary features off the cold-load critical path while handling offline errors cleanly.
 // RELEVANT FILES: scripts/member/render.js, scripts/member/actions.js, scripts/member/auth.js, scripts/build-member-bundles.cjs
 
-const MEMBER_BUNDLE_VERSION = '20261218-bundle';
+const MEMBER_BUNDLE_VERSION = '20261218-img';
 const FIREBASE_MESSAGING_SDK_SRC = 'https://www.gstatic.com/firebasejs/10.12.5/firebase-messaging-compat.js';
 
 const LAZY_SCREEN_CHUNKS = {

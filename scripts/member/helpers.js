@@ -87,20 +87,36 @@ function getCountdownClass(ymd, hhmm, defaultClass='text-orange-300'){
   return diff<=FIFTEEN_MINUTES_MS ? 'text-amber-300' : defaultClass;
 }
 
+const COVER_IMAGE_VERSION = '20261218-img';
 const coverHelper = {
-  byName(name=''){
-    const n=name.toLowerCase();
-    if (n.includes('trx')) return 'images/trx.webp';
-    if (n.includes('yoga')) return 'images/yoga.webp';
-    if (n.includes('hiit')) return 'images/HIIT.webp';
-    if (n.includes('capoeira')) return 'images/capoeira.webp';
-    if (n.includes('funcional')||n.includes('functional')) return 'images/functional.webp';
+  // Resolves the base class cover key so full covers and 128x128 thumbnails share one mapping.
+  keyByName(name=''){
+    const n=String(name||'').toLowerCase();
+    if (n.includes('trx')) return 'trx';
+    if (n.includes('yoga')) return 'yoga';
+    if (n.includes('hiit')) return 'HIIT';
+    if (n.includes('capoeira')) return 'capoeira';
+    if (n.includes('funcional')||n.includes('functional')) return 'functional';
     return null;
+  },
+  byName(name=''){
+    const key = this.keyByName(name);
+    return key ? `images/${key}.webp?v=${COVER_IMAGE_VERSION}` : null;
+  },
+  thumbByName(name=''){
+    const key = this.keyByName(name);
+    return key ? `images/thumbs/${key}.webp?v=${COVER_IMAGE_VERSION}` : null;
   },
   forClassName(name){
     return this.byName(name)||'images/icon-192x192.png';
   },
   forClass(cls){
-    return this.byName(cls.name)||cls.image||'images/icon-192x192.png';
+    return this.byName(cls?.name)||cls?.image||'images/icon-192x192.png';
+  },
+  thumbForClassName(name){
+    return this.thumbByName(name)||'images/icon-192x192.png';
+  },
+  thumbForClass(cls){
+    return this.thumbByName(cls?.name)||cls?.image||'images/icon-192x192.png';
   }
 };
