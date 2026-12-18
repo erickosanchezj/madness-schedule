@@ -69,7 +69,7 @@ async function createBooking(request) {
     if (holdActive && !ownsHold) {
       throw new HttpsError("failed-precondition", "Hay un turno activo de lista de espera.");
     }
-    if (enrolled >= capacity && !ownsHold) {
+    if (enrolled >= capacity) {
       throw new HttpsError("failed-precondition", "La clase está llena.");
     }
 

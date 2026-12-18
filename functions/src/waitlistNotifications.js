@@ -15,6 +15,34 @@ const WAITLIST_EXPIRATION_FQFN =
   'projects/madnessscheds/locations/us-central1/functions/onWaitlistExpiration';
 const NOTIFICATION_WINDOW_MS = 5 * 60 * 1000;
 
+function hasOpenUnheldSpot(classSnap) {
+  if (!classSnap?.exists) return false;
+  const capacity = Number(classSnap.get('capacity') || 0);
+  const enrolled = Number(classSnap.get('enrolledCount') || 0);
+  if (!Number.isFinite(capacity) || capacity < 1 || !Number.isFinite(enrolled) || enrolled >= capacity) {
+    return false;
+  }
+  const holdExpires = classSnap.get('waitlistHoldExpiresAt');
+  const holdExpiresMs = holdExpires?.toDate
+    ? holdExpires.toDate().getTime()
+    : holdExpires instanceof Date
+      ? holdExpires.getTime()
+      : Number(holdExpires || 0);
+  const holdActive = Boolean(
+    classSnap.get('waitlistHoldUserId') &&
+    classSnap.get('waitlistHoldWaitlistId') &&
+    holdExpiresMs > Date.now()
+  );
+  return !holdActive;
+}
+
+async function notifyNextIfSpotOpen(classId) {
+  const classSnap = await db.collection('classes').doc(classId).get();
+  if (!hasOpenUnheldSpot(classSnap)) return;
+  const nextEntry = await findNextEligibleEntry(classId);
+  if (nextEntry) await processWaitlistNotification(nextEntry);
+}
+
 async function clearClassHoldIfMatches(classId, waitlistId) {
   if (!classId || !waitlistId) return false;
   const classRef = db.collection('classes').doc(classId);
@@ -97,9 +125,8 @@ async function processWaitlistNotification(entry) {
     db.collection('classes').doc(classId).get(),
   ]);
 
-  // Booking-delete events can arrive after an admin removes the class.
-  // Never write a hold because that would recreate a partial class document.
-  if (!classSnap.exists) return;
+  // Stop if the class was deleted, is full, or already has an active waitlist hold.
+  if (!hasOpenUnheldSpot(classSnap)) return;
 
   if (userSnap.get('blacklisted') === true) {
     // Blacklisted users cannot take waitlist spots, so remove them and move on.
@@ -249,8 +276,7 @@ exports.onWaitlistExpiration = onTaskDispatched(
     const snap = await ref.get();
     if (!snap.exists) {
       await clearClassHoldIfMatches(classId, waitlistId);
-      const nextEntry = await findNextEligibleEntry(classId);
-      if (nextEntry) await processWaitlistNotification(nextEntry);
+      await notifyNextIfSpotOpen(classId);
       return;
     }
 
@@ -264,8 +290,6 @@ exports.onWaitlistExpiration = onTaskDispatched(
     ]);
 
     await rebalanceWaitlistPositions(classId, position);
-
-    const nextEntry = await findNextEligibleEntry(classId);
-    if (nextEntry) await processWaitlistNotification(nextEntry);
+    await notifyNextIfSpotOpen(classId);
   }
 );

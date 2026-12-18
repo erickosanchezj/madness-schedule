@@ -223,7 +223,7 @@ test('all five notification triggers prune with 0 extra users reads and target o
     const f = makeFakeFirestore([member]);
     const origCollection = f.db.collection;
     f.db.collection = name => name === 'bookings' || name === 'classes'
-      ? { doc: id => ({ id, get: async () => ({ exists: true, data: () => ({ name: 'TRX' }), get: k => ({ name: 'TRX' })[k] }), set: async () => {} }) }
+      ? { doc: id => ({ id, get: async () => ({ exists: true, data: () => ({ name: 'TRX', capacity: 4, enrolledCount: 3 }), get: k => ({ name: 'TRX', capacity: 4, enrolledCount: 3 })[k] }), set: async () => {} }) }
       : origCollection(name);
     const pLib = loadModule('functions/lib/pruneTokenInUsers.js', { 'firebase-admin': f.admin });
     const mod = loadModule(file, {
