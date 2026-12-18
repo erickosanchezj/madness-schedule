@@ -115,7 +115,7 @@ function agendaScheduleHTML(dataError){
         class="schedule-row${status.tone === 'mine' ? ' is-booked' : ''}">
         <time class="schedule-time">${hhmm}</time>
         <span class="schedule-card">
-          <img src="${coverHelper.forClass(cls)}" alt="" loading="lazy" decoding="async">
+          <img src="${coverHelper.thumbForClass(cls)}" alt="" width="44" height="44" loading="lazy" decoding="async">
           <span class="schedule-info">
             <span class="schedule-name">${name}${instructor ? ` <span>· ${instructor}</span>` : ''}</span>
             <span class="schedule-status is-${status.tone}">${status.text}</span>${soonTag ? `<span class="schedule-soon">${soonTag}</span>` : ''}

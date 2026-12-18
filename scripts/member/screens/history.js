@@ -149,13 +149,13 @@ function historyListHTML(recent){
     const rows = items.map(({ booking, related, start, status }) => {
       const name = DOMPurify.sanitize(booking.className || related?.name || '');
       const instructor = DOMPurify.sanitize(related?.instructor || '');
-      const cover = related ? coverHelper.forClass(related) : coverHelper.forClassName(booking.className || '');
+      const cover = related ? coverHelper.thumbForClass(related) : coverHelper.thumbForClassName(booking.className || '');
       const [tone, text] = chips[status];
       return `
           <div class="schedule-row history-row">
             <time class="schedule-time">${timeFmt.format(start)}</time>
             <span class="schedule-card">
-              <img src="${cover}" alt="" loading="lazy" decoding="async">
+              <img src="${cover}" alt="" width="44" height="44" loading="lazy" decoding="async">
               <span class="schedule-info">
                 <span class="schedule-name">${name}${instructor ? ` <span>· ${instructor}</span>` : ''}</span>
                 <span class="schedule-status is-${tone}">${text}</span>

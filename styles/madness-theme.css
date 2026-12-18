@@ -32,7 +32,7 @@ body[data-app='member'] .nav-button.active-nav {
 }
 
 body[data-app='member'] .app-stage {
-  background: var(--color-paper) url('../images/backgrounds/madness-texture.webp') center / cover no-repeat;
+  background: var(--color-paper) url('../images/backgrounds/madness-texture-mobile.webp?v=20261218-img') center / cover no-repeat;
 }
 
 /* Independent, non-interactive light layers stay behind the scrolling content. */
@@ -47,13 +47,15 @@ body[data-app='member'] .app-stage::after {
 body[data-app='member'] .app-stage::before {
   z-index: -2;
   opacity: var(--madness-green-light-opacity);
-  background: url('../images/backgrounds/madness-green-light.webp') right top / auto 100% no-repeat;
+  background:
+    radial-gradient(ellipse 68% 36% at 96% 4%, rgb(68 214 44 / 88%) 0%, rgb(68 214 44 / 42%) 42%, transparent 74%),
+    radial-gradient(ellipse 46% 58% at 100% 34%, rgb(68 214 44 / 38%) 0%, rgb(68 214 44 / 12%) 52%, transparent 78%);
 }
 
 body[data-app='member'] .app-stage::after {
   z-index: -1;
   opacity: var(--madness-pink-arcs-opacity);
-  background: url('../images/backgrounds/madness-pink-arcs.webp') center bottom / auto 100% no-repeat;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 220' preserveAspectRatio='xMidYMax meet'%3E%3Cdefs%3E%3Cfilter id='g' x='-20%25' y='-40%25' width='140%25' height='180%25'%3E%3CfeGaussianBlur stdDeviation='3.5' result='b'/%3E%3CfeMerge%3E%3CfeMergeNode in='b'/%3E%3CfeMergeNode in='SourceGraphic'/%3E%3C/feMerge%3E%3C/filter%3E%3ClinearGradient id='a' x1='0%25' y1='50%25' x2='100%25' y2='50%25'%3E%3Cstop offset='0%25' stop-color='%23db3eb1' stop-opacity='0'/%3E%3Cstop offset='50%25' stop-color='%23f472d0' stop-opacity='1'/%3E%3Cstop offset='100%25' stop-color='%23db3eb1' stop-opacity='0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg fill='none' stroke='url(%23a)' stroke-linecap='round' filter='url(%23g)'%3E%3Cpath d='M75 112 Q235 28 388 86' stroke-width='2.4'/%3E%3Cpath d='M6 154 Q78 206 175 206' stroke-width='2.2'/%3E%3C/g%3E%3C/svg%3E") center bottom / 100% auto no-repeat;
 }
 
 /* The arcs belong to the logo and follow its existing screen visibility. */

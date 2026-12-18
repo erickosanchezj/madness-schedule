@@ -196,7 +196,7 @@ function bootMemberAndLoadReservations(scriptBodies) {
   return getEl('main-content').innerHTML;
 }
 
-test('index.html local assets match service-worker.js 5-URL PRECACHE_URLS verbatim', () => {
+test('index.html local assets match service-worker.js 12-URL PRECACHE_URLS verbatim', () => {
   const html = read('index.html');
   const swSource = read('service-worker.js');
   const precacheMatch = swSource.match(/const PRECACHE_URLS = \[([\s\S]*?)\];/);
@@ -204,7 +204,7 @@ test('index.html local assets match service-worker.js 5-URL PRECACHE_URLS verbat
   const precachedList = [...precacheMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   const precached = new Set(precachedList);
 
-  assert.equal(precachedList.length, 5, 'PRECACHE_URLS must contain exactly 5 core shell URLs');
+  assert.equal(precachedList.length, 12, 'PRECACHE_URLS must contain 5 core shell URLs + 7 optimized member images');
   assert.equal(precached.has('/'), false, 'PRECACHE_URLS must not duplicate / alongside /index.html');
 
   const htmlAssets = extractLocalShellUrls(html);
@@ -261,13 +261,13 @@ test('PWA cached on main updates via fresh script URLs, loads reservations, prun
   assert.match(agendaHtml, /CrossFit/);
   assert.match(agendaHtml, /Reservada/);
 
-  // 2. New PR service worker installs currentCache (5 URLs) and prunes madness-shell-v1.
+  // 2. New PR service worker installs currentCache (12 URLs) and prunes madness-shell-v1.
   const newSw = loadServiceWorker(swSource, cacheStore, readFromDisk);
   await newSw.runLifecycle('install');
   await newSw.runLifecycle('activate');
   assert.equal(cacheStore.has('madness-shell-v1'), false, 'activate must prune madness-shell-v1');
   assert.equal(cacheStore.has(currentCache), true, `install must populate ${currentCache}`);
-  assert.equal(cacheStore.get(currentCache).size, 5, `${currentCache} must precache 5 core URLs`);
+  assert.equal(cacheStore.get(currentCache).size, 12, `${currentCache} must precache 5 core shell URLs + 7 member images`);
 
   // 3. Offline boot from currentCache still loads reservations cleanly via / -> /index.html fallback.
   const offlineSw = loadServiceWorker(swSource, cacheStore, async () => { throw new Error('offline'); });

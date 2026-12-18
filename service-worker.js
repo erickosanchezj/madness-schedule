@@ -90,14 +90,21 @@ self.addEventListener("notificationclick", (event) => {
   })());
 });
 
-// -------- App shell cache (stale-while-revalidate for assets, network-first for navigations) --------
-const SHELL_CACHE = "madness-shell-v5";
+// -------- App shell cache (cache-first for versioned images, stale-while-revalidate for other assets, network-first for navigations) --------
+const SHELL_CACHE = "madness-shell-v6";
 const PRECACHE_URLS = [
   "/index.html",
   "/manifest.json",
   "/styles/member-bundle.min.css?v=20261218-bundle",
   "/scripts/dist/member-core.min.js?v=20261218-bundle",
   "/images/icon-192x192.png",
+  "/images/backgrounds/madness-texture-mobile.webp?v=20261218-img",
+  "/images/madness-cross-training-logo.webp?v=20261218-img",
+  "/images/thumbs/functional.webp?v=20261218-img",
+  "/images/thumbs/capoeira.webp?v=20261218-img",
+  "/images/thumbs/HIIT.webp?v=20261218-img",
+  "/images/thumbs/trx.webp?v=20261218-img",
+  "/images/thumbs/yoga.webp?v=20261218-img",
 ];
 
 // Activación rápida para que el SW nuevo tome control y precachee el shell
@@ -151,6 +158,26 @@ self.addEventListener("fetch", (event) => {
         if (!url.pathname.endsWith("/admin.html")) {
           return (await cache.match("/index.html")) || (await cache.match("/"));
         }
+        return Response.error();
+      }
+    })());
+    return;
+  }
+
+  // Imágenes versionadas bajo /images/: cache-first sin revalidación en segundo plano
+  if (url.pathname.startsWith("/images/") && url.searchParams.has("v")) {
+    event.respondWith((async () => {
+      const cache = await caches.open(SHELL_CACHE);
+      const cached = await cache.match(request);
+      if (cached) return cached;
+
+      try {
+        const networkResponse = await fetch(request);
+        if (networkResponse && networkResponse.ok && networkResponse.type === "basic") {
+          event.waitUntil(putInCache(cache, request, networkResponse.clone()));
+        }
+        return networkResponse;
+      } catch {
         return Response.error();
       }
     })());
