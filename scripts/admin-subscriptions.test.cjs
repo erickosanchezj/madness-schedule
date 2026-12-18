@@ -274,3 +274,24 @@ test('resetSubscriptionControl returns focus to selector before disabling Aplica
   AdminPanel.resetSubscriptionControl(selectEl, applyBtn);
   assert.deepEqual(events, ['disabled:true']);
 });
+
+test('unrecognized or non-string subscriptionStatus never injects raw HTML and firestore.rules enforces affectedKeys()', () => {
+  const { AdminPanel, tbody } = loadAdminSubscriptionsContext();
+  const probe = '<b data-probe="status-xss">status-probe</b>';
+  AdminPanel.state.subscriptionUsers = [
+    { id: 'u-xss', displayName: 'Eva', email: 'eva@example.com', subscriptionType: 'monthly', subscriptionStatus: probe },
+    { id: 'u-num', displayName: 'Leo', email: 'leo@example.com', subscriptionType: 'monthly', subscriptionStatus: 123 },
+    { id: 'u-tp', displayName: 'Mia', email: 'mia@example.com', subscriptionType: 'totalpass', subscriptionStatus: probe },
+    { id: 'u-gr', displayName: 'Sol', email: 'sol@example.com', subscriptionType: 'monthly', subscriptionStatus: 'grace_period' },
+  ];
+  AdminPanel.renderSubscriptionUsers();
+  const html = tbody.innerHTML;
+  assert.doesNotMatch(html, /data-probe="status-xss"/);
+  assert.doesNotMatch(html, /<b\b/);
+  assert.equal((html.match(/text-zinc-400">Desconocido<\/td>/g) || []).length, 2);
+  assert.match(html, /text-purple-400">TotalPass<\/td>/);
+  assert.match(html, /text-amber-400">Periodo de gracia<\/td>/);
+  const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+  assert.doesNotMatch(rules, /changedKeys\(\)/);
+  assert.equal((rules.match(/affectedKeys\(\)/g) || []).length, 2);
+});
