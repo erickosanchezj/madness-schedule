@@ -25,24 +25,16 @@ function extractLocalShellUrls(html) {
 
 function loadServiceWorker(source, cacheStore, fetchImpl) {
   const listeners = new Map();
+  const keyOf = (req) => (typeof req === 'string' ? req : new URL(req.url).pathname + new URL(req.url).search);
   const makeCache = (name) => {
     if (!cacheStore.has(name)) cacheStore.set(name, new Map());
     const bucket = cacheStore.get(name);
     return {
       async addAll(urls) {
-        for (const u of urls) {
-          const res = await fetchImpl({ url: `${ORIGIN}${u}`, method: 'GET' });
-          bucket.set(u, res);
-        }
+        for (const u of urls) bucket.set(u, await fetchImpl({ url: `${ORIGIN}${u}`, method: 'GET' }));
       },
-      async match(req) {
-        const key = typeof req === 'string' ? req : new URL(req.url).pathname + new URL(req.url).search;
-        return bucket.get(key) || undefined;
-      },
-      async put(req, res) {
-        const key = typeof req === 'string' ? req : new URL(req.url).pathname + new URL(req.url).search;
-        bucket.set(key, res);
-      },
+      async match(req) { return bucket.get(keyOf(req)) || undefined; },
+      async put(req, res) { bucket.set(keyOf(req), res); },
     };
   };
 
@@ -54,12 +46,8 @@ function loadServiceWorker(source, cacheStore, fetchImpl) {
     addEventListener: (name, fn) => listeners.set(name, fn),
   };
   vm.runInNewContext(source, {
-    self: selfObj,
-    clients: selfObj.clients,
-    console: { log() {}, warn() {}, error() {} },
-    URL,
-    Response: { error: () => ({ ok: false, error: true, text: async () => '' }) },
-    importScripts() {},
+    self: selfObj, clients: selfObj.clients, console: { log() {}, warn() {}, error() {} }, URL,
+    Response: { error: () => ({ ok: false, error: true, text: async () => '' }) }, importScripts() {},
     firebase: { initializeApp() {}, messaging: () => ({ onBackgroundMessage() {} }) },
     caches: {
       open: async (name) => makeCache(name),
@@ -91,11 +79,12 @@ function loadServiceWorker(source, cacheStore, fetchImpl) {
   return { dispatchFetch, runLifecycle };
 }
 
-function bootMemberAndLoadReservations(scriptBodies) {
+function bootMemberAndLoadReservations(scriptBodies, loadLazyScript) {
   const callbacks = {};
   const elements = new Map();
   let authCb = null;
   let rafQueue = [];
+  const pendingLoads = [];
 
   const getEl = (id) => {
     if (id === 'class-modal') return null;
@@ -139,12 +128,11 @@ function bootMemberAndLoadReservations(scriptBodies) {
   };
 
   const authApi = { onAuthStateChanged: (cb) => { authCb = cb; } };
-  const functionsApi = { httpsCallable: () => async () => ({ data: {} }) };
   const firebaseMock = {
     initializeApp() {},
     firestore: Object.assign(() => db, { FieldValue: { serverTimestamp: () => 'now' } }),
     auth: () => authApi,
-    app: () => ({ functions: () => functionsApi }),
+    app: () => ({ functions: () => ({ httpsCallable: () => async () => ({ data: {} }) }) }),
   };
 
   const ctx = {
@@ -154,46 +142,58 @@ function bootMemberAndLoadReservations(scriptBodies) {
     matchMedia: () => ({ matches: false }),
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
     requestAnimationFrame: (cb) => { rafQueue.push(cb); return rafQueue.length; },
-    navigator: { onLine: true },
-    MutationObserver: class { observe() {} },
+    navigator: { onLine: true }, MutationObserver: class { observe() {} },
     document: {
-      getElementById: getEl,
-      querySelector: () => null,
-      querySelectorAll: () => [],
+      getElementById: getEl, querySelector: () => null, querySelectorAll: () => [], addEventListener() {},
       createElement: () => ({
         src: '', async: false, defer: false, className: '', textContent: '', dataset: {},
         onload: null, onerror: null, addEventListener() {}, setAttribute() {}, remove() {},
       }),
-      addEventListener() {},
-      head: { appendChild() {} },
+      head: {
+        appendChild(el) {
+          if (!loadLazyScript || !el?.src?.includes('member-history.min.js')) return;
+          pendingLoads.push(loadLazyScript(el.src).then((code) => { vm.runInContext(code, vmCtx); el.onload?.(); }));
+        },
+      },
       documentElement: { appendChild() {} },
       body: { append() {}, prepend() {}, dataset: { app: 'member' } },
-      scrollingElement: { scrollTop: 0 },
-      visibilityState: 'visible',
+      scrollingElement: { scrollTop: 0 }, visibilityState: 'visible',
     },
     window: { addEventListener() {}, scrollTo() {}, location: { search: '' } },
-    DOMPurify: { sanitize: (s) => String(s ?? '') },
-    lucide: { createIcons() {} },
-    firebase: firebaseMock,
+    DOMPurify: { sanitize: (s) => String(s ?? '') }, lucide: { createIcons() {} }, firebase: firebaseMock,
   };
 
-  vm.runInNewContext(scriptBodies.join('\n;\n') + '\nstartAuthGate();', ctx);
+  const vmCtx = vm.createContext(ctx);
+  vm.runInContext(scriptBodies.join('\n;\n') + '\nstartAuthGate();', vmCtx);
   authCb({ uid: 'u1', email: 'ana@example.com', displayName: 'Ana' });
 
   const futureStart = new Date(Date.now() + 2 * 3600 * 1000);
+  const pastStart = new Date(Date.now() - 3 * 3600 * 1000);
   callbacks.classes(makeSnap([
     { id: 'cls-1', data: { name: 'CrossFit', instructor: 'Coach Leo', startAt: { toDate: () => futureStart }, durationMin: 60, enrolledCount: 4, capacity: 12 } },
+    { id: 'cls-past-1', data: { name: 'Yoga', instructor: 'Coach Sol', startAt: { toDate: () => pastStart }, durationMin: 60, enrolledCount: 8, capacity: 12 } },
   ]));
   callbacks.bookings(makeSnap([
     { id: 'b-1', data: { classId: 'cls-1', className: 'CrossFit', startAt: { toDate: () => futureStart } } },
+    { id: 'b-past-1', data: { classId: 'cls-past-1', className: 'Yoga', startAt: { toDate: () => pastStart }, attendanceStatus: 'attended' } },
+    { id: 'b-past-2', data: { classId: 'cls-past-orphan', className: 'Funcional', startAt: { toDate: () => pastStart }, attendanceStatus: 'attended' } },
   ]));
   callbacks.waitlists(makeSnap([]));
   callbacks.attendance(makeSnap([]));
   callbacks.users({ exists: true, data: () => ({ totalPass: false, subscriptionType: 'monthly', subscriptionStatus: 'paid', lateCancellations: 0, blacklisted: false }) });
   callbacks.dailyMessages(makeSnap([]));
 
-  while (rafQueue.length) rafQueue.splice(0).forEach((cb) => cb());
-  return getEl('main-content').innerHTML;
+  const flushRaf = () => { while (rafQueue.length) rafQueue.splice(0).forEach((cb) => cb()); };
+  flushRaf();
+  return {
+    agendaHtml: getEl('main-content').innerHTML,
+    async openHistory() {
+      vm.runInContext("state.currentScreen = 'history'; requestScreenChunk('history');", vmCtx);
+      while (pendingLoads.length) await Promise.all(pendingLoads.splice(0));
+      flushRaf();
+      return getEl('main-content').innerHTML;
+    },
+  };
 }
 
 test('index.html local assets match service-worker.js 12-URL PRECACHE_URLS verbatim', () => {
@@ -214,27 +214,26 @@ test('index.html local assets match service-worker.js 12-URL PRECACHE_URLS verba
   }
 });
 
-test('PWA cached on main updates via fresh script URLs, loads reservations, prunes old cache, and works offline', async () => {
+test('PWA cached on main updates via fresh bundle URLs, renders Historial thumbnails, prunes old cache, and works offline', async () => {
   const swSource = read('service-worker.js');
   const cacheNameMatch = swSource.match(/const SHELL_CACHE = "([^"]+)";/);
   assert.ok(cacheNameMatch, 'SHELL_CACHE must exist in service-worker.js');
   const currentCache = cacheNameMatch[1];
-  const mainSwSource = swSource.replace(currentCache, 'madness-shell-v1');
+  const mainSwSource = swSource.replace(currentCache, 'madness-shell-v5');
   const makeResp = (body) => ({ ok: true, type: 'basic', body, clone() { return this; } });
 
-  // Seed madness-shell-v1 with main's stale pre-PR script URLs (where scheduleRenderFor did not exist).
-  const staleScript = 'function scheduleAgendaDataRender(){ throw new Error("stale main script executed"); }';
+  // Seed madness-shell-v5 with current main's stale bundled URLs (which lack coverHelper.thumbForClass*).
+  const staleBundle = 'throw new Error("stale main bundle executed");';
   const cacheStore = new Map([[
-    'madness-shell-v1',
+    'madness-shell-v5',
     new Map([
       ['/', makeResp('<html>stale main index</html>')],
       ['/index.html', makeResp('<html>stale main index</html>')],
-      ['/scripts/member/state.js?v=20261119-hp', makeResp(staleScript)],
-      ['/scripts/member/listeners.js?v=20261119-hp', makeResp(staleScript)],
-      ['/scripts/member/auth.js', makeResp(staleScript)],
-      ['/scripts/member/render.js?v=20261215-booking', makeResp(staleScript)],
-      ['/scripts/member/screens/history.js?v=20261119-unslop', makeResp(staleScript)],
-      ['/scripts/member/modal.js', makeResp(staleScript)],
+      ['/manifest.json', makeResp('{}')],
+      ['/styles/member-bundle.min.css?v=20261218-bundle', makeResp('/* stale main css */')],
+      ['/scripts/dist/member-core.min.js?v=20261218-bundle', makeResp(staleBundle)],
+      ['/scripts/dist/member-history.min.js?v=20261218-bundle', makeResp(staleBundle)],
+      ['/images/icon-192x192.png', makeResp('icon')],
     ]),
   ]]);
 
@@ -244,28 +243,43 @@ test('PWA cached on main updates via fresh script URLs, loads reservations, prun
     return makeResp(read(rel));
   };
 
-  // 1. Online update while main's SW (madness-shell-v1) is still controlling the page.
+  // 1. Online update while main's SW (madness-shell-v5) is still controlling the page.
   const oldSw = loadServiceWorker(mainSwSource, cacheStore, readFromDisk);
   const navRes = await oldSw.dispatchFetch('/', 'navigate');
-  const memberUrls = extractLocalShellUrls(navRes.body).filter((u) => u.startsWith('/scripts/dist/'));
+  const shellUrls = extractLocalShellUrls(navRes.body);
+  const cssUrls = shellUrls.filter((u) => u.endsWith('.css') || u.includes('.css?'));
+  const memberUrls = shellUrls.filter((u) => u.startsWith('/scripts/dist/'));
+  assert.equal(cssUrls.length, 1);
   assert.equal(memberUrls.length, 1, 'index.html must load 1 local core JS bundle');
+
+  const cssRes = await oldSw.dispatchFetch(cssUrls[0]);
+  assert.equal(cssRes.body.includes('stale main css'), false, `Stale cached CSS served for ${cssUrls[0]}`);
 
   const fetchedBodies = [];
   for (const u of memberUrls) {
     const res = await oldSw.dispatchFetch(u);
     assert.equal(res.ok, true, `Failed to load ${u} through main SW`);
-    assert.equal(res.body.includes('stale main script executed'), false, `Stale cached script served for ${u}`);
+    assert.equal(res.body.includes('stale main bundle executed'), false, `Stale cached bundle served for ${u}`);
     fetchedBodies.push(res.body);
   }
-  const agendaHtml = bootMemberAndLoadReservations(fetchedBodies);
-  assert.match(agendaHtml, /CrossFit/);
-  assert.match(agendaHtml, /Reservada/);
+  const session = bootMemberAndLoadReservations(fetchedBodies, async (src) => {
+    const urlPath = src.startsWith('./') ? src.slice(1) : src;
+    const res = await oldSw.dispatchFetch(urlPath);
+    assert.equal(res.ok, true, `Failed to load lazy chunk ${urlPath} through main SW`);
+    assert.equal(res.body.includes('stale main bundle executed'), false, `Stale cached lazy chunk served for ${urlPath}`);
+    return res.body;
+  });
+  assert.match(session.agendaHtml, /CrossFit/);
+  assert.match(session.agendaHtml, /Reservada/);
+  const historyHtml = await session.openHistory();
+  assert.match(historyHtml, /images\/thumbs\/yoga\.webp\?v=20261218-img/);
+  assert.match(historyHtml, /images\/thumbs\/functional\.webp\?v=20261218-img/);
 
-  // 2. New PR service worker installs currentCache (12 URLs) and prunes madness-shell-v1.
+  // 2. New PR service worker installs currentCache (12 URLs) and prunes madness-shell-v5.
   const newSw = loadServiceWorker(swSource, cacheStore, readFromDisk);
   await newSw.runLifecycle('install');
   await newSw.runLifecycle('activate');
-  assert.equal(cacheStore.has('madness-shell-v1'), false, 'activate must prune madness-shell-v1');
+  assert.equal(cacheStore.has('madness-shell-v5'), false, 'activate must prune madness-shell-v5');
   assert.equal(cacheStore.has(currentCache), true, `install must populate ${currentCache}`);
   assert.equal(cacheStore.get(currentCache).size, 12, `${currentCache} must precache 5 core shell URLs + 7 member images`);
 
@@ -280,7 +294,7 @@ test('PWA cached on main updates via fresh script URLs, loads reservations, prun
     assert.equal(res.ok, true, `Offline cache miss for ${u}`);
     offlineBodies.push(res.body);
   }
-  const offlineAgendaHtml = bootMemberAndLoadReservations(offlineBodies);
+  const { agendaHtml: offlineAgendaHtml } = bootMemberAndLoadReservations(offlineBodies);
   assert.match(offlineAgendaHtml, /CrossFit/);
   assert.match(offlineAgendaHtml, /Reservada/);
 });

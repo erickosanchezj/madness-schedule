@@ -225,12 +225,13 @@ test('lazy-loader deduplicates script loads, shows retry toast on offline miss, 
     showToast: (msg, type, opts) => toasts.push({ msg, type, opts }),
   };
   vm.runInNewContext(read('scripts/member/lazy-loader.js'), ctx);
+  assert.equal(win.madnessLoader.MEMBER_BUNDLE_VERSION, BUNDLE_VERSION, 'lazy-loader version must match BUNDLE_VERSION');
 
   // Deduplicates concurrent history chunk loads and runs backfill + render on completion.
   const p1 = ctx.requestScreenChunk('history');
   const p2 = ctx.requestScreenChunk('history');
   assert.equal(appended.length, 1);
-  assert.match(appended[0].src, /member-history\.min\.js/);
+  assert.equal(appended[0].src, `./scripts/dist/member-history.min.js?v=${BUNDLE_VERSION}`);
   ctx.getHistoryScreenHTML = () => '<section>ok</section>';
   ctx.ensureHistoryBackfill = () => { backfills += 1; };
   appended[0].onload();

@@ -95,8 +95,8 @@ const SHELL_CACHE = "madness-shell-v6";
 const PRECACHE_URLS = [
   "/index.html",
   "/manifest.json",
-  "/styles/member-bundle.min.css?v=20261218-bundle",
-  "/scripts/dist/member-core.min.js?v=20261218-bundle",
+  "/styles/member-bundle.min.css?v=20261218-img",
+  "/scripts/dist/member-core.min.js?v=20261218-img",
   "/images/icon-192x192.png",
   "/images/backgrounds/madness-texture-mobile.webp?v=20261218-img",
   "/images/madness-cross-training-logo.webp?v=20261218-img",

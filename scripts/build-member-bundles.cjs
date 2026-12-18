@@ -4,10 +4,9 @@
 // RELEVANT FILES: package.json, index.html, service-worker.js, scripts/member/lazy-loader.js
 const fs = require('node:fs');
 const path = require('node:path');
-const esbuild = require('esbuild');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUNDLE_VERSION = '20261218-bundle';
+const BUNDLE_VERSION = '20261218-img';
 
 // Exact cascade order from index.html.
 const CSS_FILES = [
@@ -70,6 +69,7 @@ function concatFiles(relPaths, separator) {
 }
 
 function writeMinified(relOut, source, loader) {
+  const esbuild = require('esbuild');
   const result = esbuild.transformSync(source, {
     loader,
     minify: true,
