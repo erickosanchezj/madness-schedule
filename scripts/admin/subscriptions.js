@@ -122,7 +122,7 @@ Object.assign(AdminPanel, {
         totalPassClass = 'text-amber-400';
       }
 
-      let statusDisplay = subscriptionStatus;
+      let statusDisplay = 'Desconocido';
       let statusClass = 'text-zinc-400';
       if (subscriptionType === 'totalpass') {
         statusDisplay = 'TotalPass';
@@ -141,7 +141,12 @@ Object.assign(AdminPanel, {
       } else if (subscriptionStatus === 'unpaid') {
         statusDisplay = 'No pagado';
         statusClass = 'text-rose-400';
+      } else {
+        // Unrecognized or non-string statuses fall back to a fixed label instead of raw HTML.
+        statusDisplay = 'Desconocido';
+        statusClass = 'text-zinc-400';
       }
+      const safeStatusDisplay = this.escapeAttr(statusDisplay);
 
       let actions = '';
 
@@ -196,7 +201,7 @@ Object.assign(AdminPanel, {
             <span class="px-2 py-1 rounded text-xs ${typeBadge}">${typeLabel}</span>
           </td>
           <td role="cell" class="p-3 ${totalPassClass}">${totalPassDisplay}</td>
-          <td role="cell" class="p-3 ${statusClass}">${statusDisplay}</td>
+          <td role="cell" class="p-3 ${statusClass}">${safeStatusDisplay}</td>
           <td role="cell" class="p-3 text-zinc-400">${paidDate}</td>
           <td role="cell" class="p-3"><div class="flex flex-wrap items-center gap-2">${actions}</div></td>
         </tr>
