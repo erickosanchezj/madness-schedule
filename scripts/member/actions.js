@@ -53,6 +53,9 @@ const app = {
   navigateTo: (screen, data={})=>{
     state.currentScreen = screen;
     if (data.classId) state.selectedClassId = data.classId;
+    if (typeof window !== 'undefined' && window.madnessLoader?.clearScreenFailure) {
+      window.madnessLoader.clearScreenFailure(screen);
+    }
     // Keep listeners alive while logged in so tab changes reuse cached state.
     // Perfil should not start agenda reads, but it also should not detach them.
     if (AGENDA_SCREENS.includes(screen)) {
@@ -64,6 +67,9 @@ const app = {
     }
     if (screen === 'history' && typeof ensureHistoryBackfill === 'function') {
       ensureHistoryBackfill();
+    }
+    if (typeof requestScreenChunk === 'function') {
+      void requestScreenChunk(screen);
     }
     render();
     mainContent.scrollTop = 0;

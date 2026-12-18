@@ -91,39 +91,12 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // -------- App shell cache (stale-while-revalidate for assets, network-first for navigations) --------
-const SHELL_CACHE = "madness-shell-v4";
+const SHELL_CACHE = "madness-shell-v5";
 const PRECACHE_URLS = [
-  "/",
   "/index.html",
   "/manifest.json",
-  "/styles/tailwind.css?v=3.4.17",
-  "/styles/tokens.css?v=20261217-rem",
-  "/styles/app.css?v=20261217-rem",
-  "/styles/member-shell.css?v=20261119-clean",
-  "/styles/madness-theme.css?v=20261119-clean",
-  "/styles/member-feedback.css?v=20261218-a11y",
-  "/styles/member-screens.css?v=20261217-rem",
-  "/scripts/reel-template.js?v=20261119-layout",
-  "/scripts/member/feedback.js?v=20261218-a11y",
-  "/scripts/member/banner.js?v=20261119",
-  "/scripts/app-accessibility.js",
-  "/scripts/member/firebase.js",
-  "/scripts/member/helpers.js?v=20261215-webp",
-  "/scripts/member/state.js?v=20261217-scoped",
-  "/scripts/member/listeners.js?v=20261217-scoped",
-  "/scripts/member/push.js",
-  "/scripts/member/auth.js?v=20261217-scoped",
-  "/scripts/member/render.js?v=20261217-scoped",
-  "/scripts/member/screens/class-helpers.js?v=20261119-unslop",
-  "/scripts/member/screens/agenda.js?v=20261119-unslop",
-  "/scripts/member/screens/history.js?v=20261217-scoped",
-  "/scripts/member/screens/history-backfill.js?v=20261217-scoped",
-  "/scripts/member/screens/profile.js?v=20261119-unslop",
-  "/scripts/member/screens/class-details.js?v=20261119-unslop",
-  "/scripts/member/actions.js?v=20261215-booking",
-  "/scripts/member/interactions.js?v=20261215-booking",
-  "/scripts/member/modal.js?v=20261217-scoped",
-  "/scripts/member/main.js",
+  "/styles/member-bundle.min.css?v=20261218-bundle",
+  "/scripts/dist/member-core.min.js?v=20261218-bundle",
   "/images/icon-192x192.png",
 ];
 

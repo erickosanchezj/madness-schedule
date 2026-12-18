@@ -10,7 +10,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   } catch (e) {
     console.warn('Persistence not enabled:', e && e.code);
   }
-  watchNotificationPermission();
   startAuthGate();
   document.addEventListener('click', handleInteraction);
   navBar.addEventListener('click', e=>{

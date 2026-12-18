@@ -98,9 +98,11 @@ function bootMemberAndLoadReservations(scriptBodies) {
   let rafQueue = [];
 
   const getEl = (id) => {
+    if (id === 'class-modal') return null;
     if (!elements.has(id)) {
       elements.set(id, {
-        id, innerHTML: '', textContent: '', style: {}, dataset: {}, scrollTop: 0, open: false, hidden: false,
+        id, innerHTML: '', textContent: '', href: 'https://docs.google.com/forms/', style: {}, dataset: {}, scrollTop: 0, open: false, hidden: false,
+        parentElement: { hidden: false },
         classList: {
           set: new Set(),
           add(...c) { c.forEach((x) => this.set.add(x)); },
@@ -108,7 +110,7 @@ function bootMemberAndLoadReservations(scriptBodies) {
           toggle(c, f) { if (f === undefined) this.set.has(c) ? this.set.delete(c) : this.set.add(c); else f ? this.set.add(c) : this.set.delete(c); },
           contains(c) { return this.set.has(c); },
         },
-        append() {}, appendChild() {}, addEventListener() {}, focus() {},
+        append() {}, appendChild() {}, addEventListener() {}, focus() {}, setAttribute() {}, removeAttribute() {},
         contains: () => false, querySelector: () => null, querySelectorAll: () => [],
         showModal() { this.open = true; }, close() { this.open = false; },
       });
@@ -136,30 +138,43 @@ function bootMemberAndLoadReservations(scriptBodies) {
     },
   };
 
+  const authApi = { onAuthStateChanged: (cb) => { authCb = cb; } };
+  const functionsApi = { httpsCallable: () => async () => ({ data: {} }) };
+  const firebaseMock = {
+    initializeApp() {},
+    firestore: Object.assign(() => db, { FieldValue: { serverTimestamp: () => 'now' } }),
+    auth: () => authApi,
+    app: () => ({ functions: () => functionsApi }),
+  };
+
   const ctx = {
-    Date, Intl, URLSearchParams, Set, Map, Promise, console: { log() {}, warn() {}, error() {} },
+    Date, Intl, URLSearchParams, Set, Map, WeakMap, Promise, console: { log() {}, warn() {}, error() {} },
     location: { search: '', pathname: '/', origin: ORIGIN },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     matchMedia: () => ({ matches: false }),
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
     requestAnimationFrame: (cb) => { rafQueue.push(cb); return rafQueue.length; },
     navigator: { onLine: true },
+    MutationObserver: class { observe() {} },
     document: {
       getElementById: getEl,
       querySelector: () => null,
       querySelectorAll: () => [],
+      createElement: () => ({
+        src: '', async: false, defer: false, className: '', textContent: '', dataset: {},
+        onload: null, onerror: null, addEventListener() {}, setAttribute() {}, remove() {},
+      }),
       addEventListener() {},
-      body: { append() {}, dataset: { app: 'member' } },
+      head: { appendChild() {} },
+      documentElement: { appendChild() {} },
+      body: { append() {}, prepend() {}, dataset: { app: 'member' } },
       scrollingElement: { scrollTop: 0 },
       visibilityState: 'visible',
     },
     window: { addEventListener() {}, scrollTo() {}, location: { search: '' } },
     DOMPurify: { sanitize: (s) => String(s ?? '') },
     lucide: { createIcons() {} },
-    auth: { onAuthStateChanged: (cb) => { authCb = cb; } },
-    db,
-    functions: { httpsCallable: () => async () => ({ data: {} }) },
-    refreshPushTokenOnLaunch: async () => {},
+    firebase: firebaseMock,
   };
 
   vm.runInNewContext(scriptBodies.join('\n;\n') + '\nstartAuthGate();', ctx);
@@ -181,15 +196,19 @@ function bootMemberAndLoadReservations(scriptBodies) {
   return getEl('main-content').innerHTML;
 }
 
-test('index.html local assets match service-worker.js PRECACHE_URLS verbatim', () => {
+test('index.html local assets match service-worker.js 5-URL PRECACHE_URLS verbatim', () => {
   const html = read('index.html');
   const swSource = read('service-worker.js');
   const precacheMatch = swSource.match(/const PRECACHE_URLS = \[([\s\S]*?)\];/);
   assert.ok(precacheMatch, 'PRECACHE_URLS must exist in service-worker.js');
-  const precached = new Set([...precacheMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+  const precachedList = [...precacheMatch[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const precached = new Set(precachedList);
+
+  assert.equal(precachedList.length, 5, 'PRECACHE_URLS must contain exactly 5 core shell URLs');
+  assert.equal(precached.has('/'), false, 'PRECACHE_URLS must not duplicate / alongside /index.html');
 
   const htmlAssets = extractLocalShellUrls(html);
-  assert.ok(htmlAssets.length >= 20);
+  assert.equal(htmlAssets.length, 2, 'index.html must reference 1 local CSS bundle and 1 local JS bundle');
   for (const url of htmlAssets) {
     assert.ok(precached.has(url), `Missing from service-worker.js PRECACHE_URLS: ${url}`);
   }
@@ -228,8 +247,8 @@ test('PWA cached on main updates via fresh script URLs, loads reservations, prun
   // 1. Online update while main's SW (madness-shell-v1) is still controlling the page.
   const oldSw = loadServiceWorker(mainSwSource, cacheStore, readFromDisk);
   const navRes = await oldSw.dispatchFetch('/', 'navigate');
-  const memberUrls = extractLocalShellUrls(navRes.body)
-    .filter((u) => u.startsWith('/scripts/member/') && !u.endsWith('/firebase.js') && !u.endsWith('/main.js') && !u.includes('/feedback.js') && !u.includes('/banner.js'));
+  const memberUrls = extractLocalShellUrls(navRes.body).filter((u) => u.startsWith('/scripts/dist/'));
+  assert.equal(memberUrls.length, 1, 'index.html must load 1 local core JS bundle');
 
   const fetchedBodies = [];
   for (const u of memberUrls) {
@@ -242,18 +261,19 @@ test('PWA cached on main updates via fresh script URLs, loads reservations, prun
   assert.match(agendaHtml, /CrossFit/);
   assert.match(agendaHtml, /Reservada/);
 
-  // 2. New PR service worker installs currentCache and prunes madness-shell-v1.
+  // 2. New PR service worker installs currentCache (5 URLs) and prunes madness-shell-v1.
   const newSw = loadServiceWorker(swSource, cacheStore, readFromDisk);
   await newSw.runLifecycle('install');
   await newSw.runLifecycle('activate');
   assert.equal(cacheStore.has('madness-shell-v1'), false, 'activate must prune madness-shell-v1');
   assert.equal(cacheStore.has(currentCache), true, `install must populate ${currentCache}`);
+  assert.equal(cacheStore.get(currentCache).size, 5, `${currentCache} must precache 5 core URLs`);
 
-  // 3. Offline boot from madness-shell-v2 still loads reservations cleanly.
+  // 3. Offline boot from currentCache still loads reservations cleanly via / -> /index.html fallback.
   const offlineSw = loadServiceWorker(swSource, cacheStore, async () => { throw new Error('offline'); });
   const offlineNav = await offlineSw.dispatchFetch('/', 'navigate');
-  const offlineUrls = extractLocalShellUrls(offlineNav.body)
-    .filter((u) => u.startsWith('/scripts/member/') && !u.endsWith('/firebase.js') && !u.endsWith('/main.js') && !u.includes('/feedback.js') && !u.includes('/banner.js'));
+  const offlineUrls = extractLocalShellUrls(offlineNav.body).filter((u) => u.startsWith('/scripts/dist/'));
+  assert.equal(offlineUrls.length, 1);
   const offlineBodies = [];
   for (const u of offlineUrls) {
     const res = await offlineSw.dispatchFetch(u);

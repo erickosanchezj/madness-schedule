@@ -16,7 +16,6 @@ firebase.initializeApp(firebaseConfig);
 
 const db = firebase.firestore();
 const auth = firebase.auth();
-const messaging = firebase.messaging();
 const functionsSvc = firebase.app().functions('us-central1');
 const cancelBookingCallable = functionsSvc.httpsCallable('cancelBooking');
 const createBookingCallable = functionsSvc.httpsCallable('createBooking');

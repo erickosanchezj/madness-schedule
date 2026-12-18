@@ -62,9 +62,8 @@ test('admin calendar geometry uses rem units, non-overlapping duration blocks, a
   assert.equal(calendarJs.includes("getPropertyValue('--hour-height')"), false);
   assert.match(adminHtml, /styles\/admin\.css\?v=20261217-rem/);
   assert.match(adminHtml, /scripts\/admin\/calendar\.js\?v=20261217-rem/);
-  assert.match(indexHtml, /styles\/tokens\.css\?v=20261217-rem/);
-  assert.match(indexHtml, /styles\/app\.css\?v=20261217-rem/);
-  assert.match(indexHtml, /styles\/member-screens\.css\?v=20261217-rem/);
+  assert.match(indexHtml, /styles\/member-bundle\.min\.css\?v=20261218-bundle/);
+  assert.match(read('styles/member-bundle.min.css'), /font-size:1rem/);
 
   const h = buildCalendarHarness({ today: '2026-12-15', isMobile: false });
   h.AdminPanel.renderCalendarGrid();

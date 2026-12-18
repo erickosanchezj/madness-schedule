@@ -46,8 +46,14 @@ function startAuthGate(){
       // Chain push setup after profile bootstrap so new accounts never write fcmTokens before doc creation.
       void profileReady.then(existingData => {
         if (!existingData || state.currentUser?.uid !== user.uid) return;
-        return ensureFreshFcmToken(user.uid, existingData?.fcmTokens).then(() => {
-          if (state.currentUser?.uid === user.uid && state.currentScreen === 'profile') scheduleRender();
+        const loadPush = typeof ensureFreshFcmToken === 'function'
+          ? Promise.resolve()
+          : (typeof ensurePushChunk === 'function' ? ensurePushChunk() : Promise.resolve());
+        return loadPush.then(() => {
+          if (state.currentUser?.uid !== user.uid || typeof ensureFreshFcmToken !== 'function') return;
+          return ensureFreshFcmToken(user.uid, existingData?.fcmTokens).then(() => {
+            if (state.currentUser?.uid === user.uid && state.currentScreen === 'profile') scheduleRender();
+          });
         });
       }).catch(e => console.warn('FCM token refresh failed:', e?.message||e));
       // También al volver a la pestaña (una vez)
@@ -56,7 +62,12 @@ function startAuthGate(){
           try {
             const existingData = await profileReady;
             if (!existingData || state.currentUser?.uid !== user.uid) return;
-            await ensureFreshFcmToken(auth.currentUser.uid);
+            if (typeof ensureFreshFcmToken !== 'function' && typeof ensurePushChunk === 'function') {
+              await ensurePushChunk();
+            }
+            if (state.currentUser?.uid === user.uid && typeof ensureFreshFcmToken === 'function') {
+              await ensureFreshFcmToken(auth.currentUser.uid);
+            }
           } catch {}
         }
       }, { once:true });
@@ -85,7 +96,20 @@ function startAuthGate(){
     }
     loadingSpinner.classList.add('hidden');
     // Start the five-second announcement only after the signed-in app is visible.
-    window.madnessFeedback?.setReady(Boolean(user));
+    if (user) {
+      if (window.madnessFeedback) {
+        window.madnessFeedback.setReady(true);
+      } else if (typeof ensureFeedbackChunk === 'function') {
+        const signedInUid = user.uid;
+        void ensureFeedbackChunk()
+          .then(() => {
+            if (state.currentUser?.uid === signedInUid) window.madnessFeedback?.setReady(true);
+          })
+          .catch(e => console.warn('Feedback reel chunk failed:', e?.message || e));
+      }
+    } else {
+      window.madnessFeedback?.setReady(false);
+    }
     window.madnessBanner?.setReady(Boolean(user));
   });
 }
