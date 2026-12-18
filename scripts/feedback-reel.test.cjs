@@ -86,14 +86,18 @@ function memoryStorage(initial = {}) {
 }
 const mexicoDay = (offsetDays = 0) => new Date(Date.now() + offsetDays * 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
 
-function member(db, localStorage = memoryStorage()) {
+function member(db, localStorage = memoryStorage(), { reducedMotion = null } = {}) {
   const ids = ['feedback-story', 'feedback-banner', 'feedback-story-link', 'main-content', 'feedback-steps',
-    'feedback-copy', 'feedback-action', 'feedback-cta-text', 'feedback-footer', 'feedback-seconds', 'feedback-story-content'];
+    'feedback-copy', 'feedback-action', 'feedback-cta-text', 'feedback-footer', 'feedback-seconds',
+    'feedback-story-content', 'feedback-status', 'feedback-controls', 'feedback-counter'];
   const nodes = Object.fromEntries(ids.map(id => [id, element()]));
-  const progress = element(), pause = element(), close = element(), events = new Map();
+  const pause = element(), pauseLabel = element(), prev = element(), next = element(), close = element(), events = new Map();
   const frames = new Map();
   let nextFrame = 0;
-  nodes['feedback-story'].querySelector = selector => selector === 'progress' ? progress : selector === '.feedback-pause' ? pause : close;
+  pause.querySelector = selector => selector === '.feedback-pause-label' ? pauseLabel : null;
+  nodes['feedback-story'].querySelector = selector => (
+    { '.feedback-pause': pause, '.feedback-prev': prev, '.feedback-next': next, '.feedback-close': close }[selector] || null
+  );
   const document = {
     hidden: false, activeElement: null,
     getElementById: id => nodes[id],
@@ -101,17 +105,24 @@ function member(db, localStorage = memoryStorage()) {
     addEventListener: (name, callback) => events.set(name, callback)
   };
   const window = { innerWidth: 400 };
-  // reel-template.js and feedback.js share one context, like two <script> tags on one page.
-  const context = vm.createContext({ console: { warn() {} }, document, window, db, localStorage,
+  const globals = { console: { warn() {} }, document, window, db, localStorage,
     requestAnimationFrame: cb => { frames.set(++nextFrame, cb); return nextFrame; },
     cancelAnimationFrame: id => frames.delete(id)
-  });
+  };
+  if (reducedMotion !== null) {
+    globals.matchMedia = query => ({ matches: Boolean(reducedMotion) && query === '(prefers-reduced-motion: reduce)' });
+  }
+  // reel-template.js and feedback.js share one context, like two <script> tags on one page.
+  const context = vm.createContext(globals);
   for (const file of ['reel-template.js', 'member/feedback.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, file), 'utf8'), context);
   }
   return {
-    controller: window.madnessFeedback, story: nodes['feedback-story'], pause, close, nodes, localStorage, template: window.madnessReel,
+    controller: window.madnessFeedback, story: nodes['feedback-story'], pause, pauseLabel, prev, next, close,
+    status: nodes['feedback-status'], controls: nodes['feedback-controls'], counter: nodes['feedback-counter'],
+    nodes, localStorage, template: window.madnessReel, pendingFrames: () => frames.size,
     tap(clientX) { nodes['feedback-story'].dispatch('click', { clientX, target: { closest: () => null } }); },
+    key(key) { nodes['feedback-story'].dispatch('keydown', { key }); },
     resume() { document.hidden = false; events.get('visibilitychange')(); },
     clickForm() { nodes['feedback-story-link'].dispatch('click'); },
     advance(now) { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach(cb => cb(now)); }
@@ -144,17 +155,27 @@ test('member waits for server settings, skips stale cache, and never flashes a d
   assert.equal(app.story.open, false, 'disabling immediately closes an active reel');
 });
 
-test('missing setting preserves five-second playback, pause and form return behavior', () => {
+test('missing setting preserves five-second playback, pauses on final reel, and handles pause/form return', () => {
   const db = settingsSource(), app = member(db);
   app.controller.setReady(true);
   db.emit(undefined, { exists: false });
   assert.equal(app.story.open, true);
+  assert.equal(app.controls.hidden, true, 'single-reel story hides prev/next controls');
+  assert.equal(app.status.textContent, '', 'initial open relies on dialog aria-labelledby');
   app.advance(100); app.advance(5099);
   assert.equal(app.story.open, true);
+  assert.equal(app.status.textContent, '', 'intermediate animation frames do not mutate status');
   app.advance(5100);
-  assert.equal(app.story.open, false);
+  assert.equal(app.story.open, true, 'final reel stays open until dismissed');
+  assert.equal(app.nodes['feedback-steps'].style.props['--fill'], '100%');
+  assert.equal(app.pause.attributes['aria-pressed'], 'true');
+  assert.match(app.status.textContent, /pausada/i);
+  app.close.dispatch('click');
   app.resume();
   app.pause.dispatch('click');
+  assert.equal(app.pause.attributes['aria-pressed'], 'true');
+  assert.equal(app.pauseLabel.textContent, 'Reanudar');
+  assert.match(app.status.textContent, /pausado/i);
   app.advance(12000);
   assert.equal(app.story.open, true);
   app.clickForm();
@@ -241,7 +262,7 @@ test('logout while saving cannot restore an admin control from the old session',
   assert.equal(db.listeners.size, 0);
 });
 
-test('active reels play in staff order, each with its own seconds, then the story closes', () => {
+test('active reels play in staff order, each with its own seconds, then pause at 100% on the final reel', () => {
   const db = settingsSource(), app = member(db);
   db.reels = [
     { id: 'b', order: 2, seconds: 3, title: 'Segundo', ctaText: '', ctaUrl: '' },
@@ -250,6 +271,10 @@ test('active reels play in staff order, each with its own seconds, then the stor
   app.controller.setReady(true);
   db.emit(true);
   assert.equal(app.story.open, true);
+  assert.equal(app.controls.hidden, false);
+  assert.equal(app.counter.textContent, '1 / 2');
+  assert.equal(app.prev.disabled, true);
+  assert.equal(app.next.disabled, false);
   assert.match(app.nodes['feedback-copy'].innerHTML, /Primero <span>rosa<\/span>/);
   assert.equal(app.nodes['feedback-story-link'].href, 'https://example.com');
   assert.equal(app.nodes['feedback-cta-text'].textContent, 'Ver');
@@ -259,13 +284,20 @@ test('active reels play in staff order, each with its own seconds, then the stor
   assert.match(app.nodes['feedback-copy'].innerHTML, /Primero/);
   app.advance(4100);
   assert.match(app.nodes['feedback-copy'].innerHTML, /Segundo/, 'moves to the next reel after 4 s');
+  assert.equal(app.counter.textContent, '2 / 2');
+  assert.equal(app.prev.disabled, false);
+  assert.equal(app.next.disabled, true);
+  assert.equal(app.status.textContent, 'Anuncio 2 de 2: Segundo');
   assert.equal(app.nodes['feedback-action'].hidden, true, 'no link hides the button');
   assert.match(app.nodes['feedback-steps'].innerHTML, /is-done.*is-current/);
   app.advance(5000); app.advance(8000);
-  assert.equal(app.story.open, false, 'closes after the last reel');
+  assert.equal(app.story.open, true, 'stays open after the last reel');
+  assert.equal(app.nodes['feedback-steps'].style.props['--fill'], '100%');
+  assert.equal(app.pause.attributes['aria-pressed'], 'true');
+  assert.match(app.status.textContent, /pausada/i);
 });
 
-test('taps move forward and back; past the last reel closes the story', () => {
+test('taps move forward and back on multi-reel stories without closing the modal', () => {
   const db = settingsSource(), app = member(db);
   db.reels = [{ id: 'a', order: 1, title: 'Uno' }, { id: 'b', order: 2, title: 'Dos' }];
   app.controller.setReady(true);
@@ -275,7 +307,46 @@ test('taps move forward and back; past the last reel closes the story', () => {
   app.tap(20); // left 30% of the screen
   assert.match(app.nodes['feedback-copy'].innerHTML, /Uno/);
   app.tap(300); app.tap(300);
-  assert.equal(app.story.open, false);
+  assert.equal(app.story.open, true, 'tapping past the last reel does not close the story');
+  assert.match(app.nodes['feedback-copy'].innerHTML, /Dos/);
+});
+
+test('prefers-reduced-motion starts paused, and prev/next buttons and arrow keys pause and navigate within bounds', () => {
+  const db = settingsSource(), app = member(db, memoryStorage(), { reducedMotion: true });
+  db.reels = [{ id: 'a', order: 1, title: 'Uno' }, { id: 'b', order: 2, title: 'Dos' }];
+  app.controller.setReady(true);
+  db.emit(true);
+  assert.equal(app.story.open, true);
+  assert.equal(app.pause.attributes['aria-pressed'], 'true', 'starts paused under prefers-reduced-motion');
+  assert.equal(app.pauseLabel.textContent, 'Reanudar');
+  assert.equal(app.pendingFrames(), 0, 'does not schedule animation frames when reduced motion is active');
+
+  // Resume playback, then navigate with Next button -> pauses and updates boundary states + live status.
+  app.pause.dispatch('click');
+  assert.equal(app.pause.attributes['aria-pressed'], 'false');
+  assert.equal(app.status.textContent, 'Anuncio reanudado');
+  app.next.dispatch('click');
+  assert.equal(app.pause.attributes['aria-pressed'], 'true');
+  assert.match(app.nodes['feedback-copy'].innerHTML, /Dos/);
+  assert.equal(app.counter.textContent, '2 / 2');
+  assert.equal(app.prev.disabled, false);
+  assert.equal(app.next.disabled, true);
+  assert.equal(app.status.textContent, 'Anuncio 2 de 2: Dos');
+
+  // Resume again, then press ArrowLeft -> pauses and navigates back to slide 1.
+  app.pause.dispatch('click');
+  app.key('ArrowLeft');
+  assert.equal(app.pause.attributes['aria-pressed'], 'true');
+  assert.match(app.nodes['feedback-copy'].innerHTML, /Uno/);
+  assert.equal(app.prev.disabled, true);
+  assert.equal(app.next.disabled, false);
+  assert.equal(app.status.textContent, 'Anuncio 1 de 2: Uno');
+
+  // ArrowRight past the last slide pauses without closing.
+  app.key('ArrowRight');
+  app.key('ArrowRight');
+  assert.equal(app.story.open, true);
+  assert.match(app.nodes['feedback-copy'].innerHTML, /Dos/);
 });
 
 test('no active reels means no story even with the switch on; editor text is escaped', () => {
@@ -375,7 +446,7 @@ test('once, daily and always frequencies; only allowed reels join the story', ()
   assert.equal((app.nodes['feedback-steps'].innerHTML.match(/feedback-step/g) || []).length, 2, 'only 2 segments');
   app.tap(300);
   assert.match(app.nodes['feedback-copy'].innerHTML, /Nuevo/);
-  app.tap(300);
+  app.close.dispatch('click');
   app.resume();
   assert.match(app.nodes['feedback-copy'].innerHTML, /Siempre/, 'next open: the "once" reel is gone');
   assert.equal((app.nodes['feedback-steps'].innerHTML.match(/feedback-step/g) || []).length, 1);

@@ -47,7 +47,7 @@ test('index.html has zero parser-blocking external scripts and preserves deferre
     'https://unpkg.com/lucide@1.60.0/dist/umd/lucide.min.js',
     'https://cdn.jsdelivr.net/npm/dompurify@3.0.5/dist/purify.min.js',
     './scripts/reel-template.js?v=20261119-layout',
-    './scripts/member/feedback.js?v=20261119-layout',
+    './scripts/member/feedback.js?v=20261218-a11y',
     './scripts/member/banner.js?v=20261119',
     './scripts/app-accessibility.js',
     'https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js',
@@ -243,8 +243,8 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
   listeners.get('install')({ waitUntil: (p) => waitPromises.push(p) });
   await Promise.all(waitPromises);
   assert.equal(skippedWaiting, true);
-  assert.ok(cacheStore.get('madness-shell-v3')?.has('/styles/tokens.css?v=20261217-rem'));
-  assert.ok(cacheStore.get('madness-shell-v3')?.has('/scripts/member/main.js'));
+  assert.ok(cacheStore.get('madness-shell-v4')?.has('/styles/tokens.css?v=20261217-rem'));
+  assert.ok(cacheStore.get('madness-shell-v4')?.has('/scripts/member/main.js'));
 
   // 2. Activate prunes old cache buckets and calls clients.claim()
   waitPromises.length = 0;
@@ -252,7 +252,7 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
   await Promise.all(waitPromises);
   assert.equal(claimedClients, true);
   assert.equal(cacheStore.has('madness-shell-old'), false);
-  assert.equal(cacheStore.has('madness-shell-v3'), true);
+  assert.equal(cacheStore.has('madness-shell-v4'), true);
 
   // 3. Bypass non-GET and all third-party origins
   const bypassCases = [
@@ -289,7 +289,7 @@ test('service-worker.js precaches shell, prunes old caches, handles fetch strate
   releasePut();
   await swrDone;
   assert.equal(
-    cacheStore.get('madness-shell-v3').get('/styles/app.css?v=20261217-rem').body,
+    cacheStore.get('madness-shell-v4').get('/styles/app.css?v=20261217-rem').body,
     'network:https://madness.chinito.cc/styles/app.css?v=20261217-rem'
   );
 

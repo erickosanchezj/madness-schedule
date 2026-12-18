@@ -59,10 +59,10 @@
     <link rel="stylesheet" href="./styles/app.css?v=20261217-rem">
     <link rel="stylesheet" href="./styles/member-shell.css?v=20261119-clean">
     <link rel="stylesheet" href="./styles/madness-theme.css?v=20261119-clean">
-    <link rel="stylesheet" href="./styles/member-feedback.css?v=20261215-webp">
+    <link rel="stylesheet" href="./styles/member-feedback.css?v=20261218-a11y">
     <link rel="stylesheet" href="./styles/member-screens.css?v=20261217-rem">
     <script src="./scripts/reel-template.js?v=20261119-layout" defer></script>
-    <script src="./scripts/member/feedback.js?v=20261119-layout" defer></script>
+    <script src="./scripts/member/feedback.js?v=20261218-a11y" defer></script>
     <script src="./scripts/member/banner.js?v=20261119" defer></script>
     <script src="./scripts/app-accessibility.js" defer></script>
 
@@ -108,12 +108,19 @@
 
     <dialog id="feedback-story" aria-labelledby="feedback-title" aria-describedby="feedback-description">
       <div id="feedback-story-content" class="feedback-story-content">
-        <!-- One segment per active reel (filled by scripts/member/feedback.js); the progress is for screen readers. -->
+        <!-- One segment per active reel (filled by scripts/member/feedback.js); #feedback-status announces changes politely. -->
         <div id="feedback-steps" class="feedback-steps" aria-hidden="true"></div>
-        <progress class="sr-only" max="5000" value="0" aria-label="Progreso del anuncio"></progress>
+        <p id="feedback-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
         <header class="feedback-story-header">
           <span>Comunidad Madness <small id="feedback-seconds">5 s</small></span>
-          <button type="button" class="feedback-close" aria-label="Cerrar anuncio"><i data-lucide="x" aria-hidden="true"></i></button>
+          <div class="feedback-header-actions">
+            <button type="button" class="feedback-pause" aria-pressed="false" aria-label="Pausar anuncio">
+              <i data-lucide="pause" class="feedback-icon-pause" aria-hidden="true"></i>
+              <i data-lucide="play" class="feedback-icon-play" aria-hidden="true"></i>
+              <span class="feedback-pause-label">Pausar</span>
+            </button>
+            <button type="button" class="feedback-close" aria-label="Cerrar anuncio"><i data-lucide="x" aria-hidden="true"></i></button>
+          </div>
         </header>
         <img class="feedback-logo" src="./images/madness-cross-training-logo.png?v=20261112-v2" alt="Madness Cross Training" loading="lazy" decoding="async" width="1200" height="300">
         <div id="feedback-copy" class="feedback-story-copy">
@@ -129,7 +136,15 @@
           </a>
           <p id="feedback-footer">Tu opinión impulsa a Madness</p>
         </div>
-        <button type="button" class="feedback-pause" aria-pressed="false">Pausar anuncio</button>
+        <nav id="feedback-controls" class="feedback-story-controls" aria-label="Navegación de anuncios">
+          <button type="button" class="feedback-nav-btn feedback-prev" aria-label="Anuncio anterior">
+            <i data-lucide="chevron-left" aria-hidden="true"></i><span>Anterior</span>
+          </button>
+          <span id="feedback-counter" class="feedback-counter">1 / 1</span>
+          <button type="button" class="feedback-nav-btn feedback-next" aria-label="Siguiente anuncio">
+            <span>Siguiente</span><i data-lucide="chevron-right" aria-hidden="true"></i>
+          </button>
+        </nav>
       </div>
     </dialog>
 

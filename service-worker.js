@@ -91,7 +91,7 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // -------- App shell cache (stale-while-revalidate for assets, network-first for navigations) --------
-const SHELL_CACHE = "madness-shell-v3";
+const SHELL_CACHE = "madness-shell-v4";
 const PRECACHE_URLS = [
   "/",
   "/index.html",
@@ -101,10 +101,10 @@ const PRECACHE_URLS = [
   "/styles/app.css?v=20261217-rem",
   "/styles/member-shell.css?v=20261119-clean",
   "/styles/madness-theme.css?v=20261119-clean",
-  "/styles/member-feedback.css?v=20261215-webp",
+  "/styles/member-feedback.css?v=20261218-a11y",
   "/styles/member-screens.css?v=20261217-rem",
   "/scripts/reel-template.js?v=20261119-layout",
-  "/scripts/member/feedback.js?v=20261119-layout",
+  "/scripts/member/feedback.js?v=20261218-a11y",
   "/scripts/member/banner.js?v=20261119",
   "/scripts/app-accessibility.js",
   "/scripts/member/firebase.js",
