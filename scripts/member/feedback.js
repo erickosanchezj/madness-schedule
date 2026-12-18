@@ -4,8 +4,13 @@
 // RELEVANT FILES: index.html, scripts/reel-template.js, styles/member-feedback.css, scripts/admin/reels.js
 (() => {
   const story = document.getElementById('feedback-story');
-  const progress = story.querySelector('progress'); // screen-reader progress of the current reel
+  const status = document.getElementById('feedback-status'); // polite live region for slide and playback status
   const pauseButton = story.querySelector('.feedback-pause');
+  const pauseLabel = pauseButton?.querySelector?.('.feedback-pause-label');
+  const controls = document.getElementById('feedback-controls');
+  const prevButton = story.querySelector('.feedback-prev');
+  const nextButton = story.querySelector('.feedback-next');
+  const counter = document.getElementById('feedback-counter');
   const steps = document.getElementById('feedback-steps'); // one visual segment per reel
   const link = document.getElementById('feedback-story-link');
   const content = document.getElementById('feedback-story-content'); // gets the reel's layout classes
@@ -74,16 +79,39 @@
     try { localStorage.setItem(VIEWS_KEY, JSON.stringify(kept)); } catch { /* private mode: show without counting */ }
   }
 
-  function showStep(next) {
+  const prefersReducedMotion = () =>
+    typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function announce(message) {
+    if (status) status.textContent = message;
+  }
+
+  function slideTitle(reel) {
+    return [reel?.title, reel?.highlight].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function updateControls() {
+    const multi = queue.length > 1;
+    if (controls) controls.hidden = !multi;
+    if (prevButton) prevButton.disabled = index <= 0;
+    if (nextButton) nextButton.disabled = index >= queue.length - 1;
+    if (counter) counter.textContent = `${index + 1} / ${queue.length}`;
+  }
+
+  function showStep(next, { announceSlide = false } = {}) {
     index = next;
     elapsed = 0;
     lastTick = 0;
-    render(queue[index] || {});
-    markSeen(queue[index]);
-    progress.max = duration;
-    progress.value = 0;
+    const reel = queue[index] || {};
+    render(reel);
+    markSeen(reel);
     drawSteps();
     steps.style.setProperty('--fill', '0%');
+    updateControls();
+    if (announceSlide) {
+      const title = slideTitle(reel);
+      announce(title ? `Anuncio ${index + 1} de ${queue.length}: ${title}` : `Anuncio ${index + 1} de ${queue.length}`);
+    }
   }
 
   function stop() {
@@ -95,10 +123,20 @@
     if (!story.open || paused || document.hidden) return;
     if (lastTick) elapsed += now - lastTick;
     lastTick = now;
-    progress.value = Math.min(duration, elapsed);
     steps.style.setProperty('--fill', `${Math.min(100, (elapsed / duration) * 100)}%`);
-    if (elapsed >= duration) goTo(index + 1);
-    else frame = requestAnimationFrame(tick);
+    if (elapsed >= duration) {
+      if (index < queue.length - 1) {
+        showStep(index + 1, { announceSlide: true });
+        play();
+      } else {
+        // Stay open at 100% on the final reel so members can finish reading and dismiss explicitly.
+        steps.style.setProperty('--fill', '100%');
+        setPaused(true);
+        announce('Último anuncio. Reproducción pausada.');
+      }
+      return;
+    }
+    frame = requestAnimationFrame(tick);
   }
 
   function play() {
@@ -106,17 +144,25 @@
     if (story.open && !paused && !document.hidden) frame = requestAnimationFrame(tick);
   }
 
-  // Moves to another reel; past the last one the story closes.
-  function goTo(next) {
-    if (next >= queue.length) { story.close(); return; }
-    showStep(Math.max(0, next));
+  // Moves to another reel within the current queue; never auto-closes the story.
+  function goTo(next, { pause = false } = {}) {
+    if (pause) setPaused(true);
+    const target = Math.max(0, Math.min(queue.length - 1, next));
+    if (target === index) return;
+    showStep(target, { announceSlide: true });
     play();
   }
 
-  function setPaused(value) {
+  function setPaused(value, { announceToggle = false } = {}) {
     paused = value;
+    if (!value && elapsed >= duration) {
+      elapsed = 0;
+      steps.style.setProperty('--fill', '0%');
+    }
     pauseButton.setAttribute('aria-pressed', String(value));
-    pauseButton.textContent = value ? 'Continuar anuncio' : 'Pausar anuncio';
+    pauseButton.setAttribute('aria-label', value ? 'Reanudar anuncio' : 'Pausar anuncio');
+    (pauseLabel || pauseButton).textContent = value ? 'Reanudar' : 'Pausar';
+    if (announceToggle) announce(value ? 'Anuncio pausado' : 'Anuncio reanudado');
     play();
   }
 
@@ -132,24 +178,27 @@
     previousFocus = document.activeElement;
     queue = allowed;
     seenThisStory = new Set();
+    announce('');
     showStep(0);
     story.showModal();
-    setPaused(false);
+    setPaused(prefersReducedMotion());
   }
 
   story.querySelector('.feedback-close').addEventListener('click', () => story.close());
-  pauseButton.addEventListener('click', () => setPaused(!paused));
-  // Tap like a story: left 30% of the screen goes back, anywhere else goes forward.
-  // Taps on the link and the buttons keep their own behavior.
+  pauseButton.addEventListener('click', () => setPaused(!paused, { announceToggle: true }));
+  prevButton?.addEventListener('click', () => goTo(index - 1, { pause: true }));
+  nextButton?.addEventListener('click', () => goTo(index + 1, { pause: true }));
+  // Tap zones navigate only when there are multiple reels and never close the dialog.
   story.addEventListener('click', event => {
-    if (event.target?.closest?.('a, button')) return;
-    goTo(event.clientX < (window.innerWidth || 0) * 0.3 ? index - 1 : index + 1);
+    if (event.target?.closest?.('a, button') || queue.length <= 1) return;
+    const next = event.clientX < (window.innerWidth || 0) * 0.3 ? index - 1 : index + 1;
+    if (next >= 0 && next < queue.length) goTo(next);
   });
-  // Keyboard users can explore the link without racing the auto-dismiss timer.
+  // Keyboard navigation pauses auto-advance so members can read at their own pace.
   story.addEventListener('keydown', event => {
     if (event.key === 'Tab') setPaused(true);
-    if (event.key === 'ArrowRight') goTo(index + 1);
-    if (event.key === 'ArrowLeft') goTo(index - 1);
+    if (event.key === 'ArrowRight') goTo(index + 1, { pause: true });
+    if (event.key === 'ArrowLeft') goTo(index - 1, { pause: true });
   });
   story.addEventListener('close', () => {
     stop();
