@@ -52,6 +52,7 @@ function handleInteraction(e){
       break;
     }
     case 'navigate': app.navigateTo(screen); break;
+    case 'retry-screen': if (screen) app.navigateTo(screen); break;
     case 'navigate-details': app.navigateTo('classDetails',{classId}); break;
     case 'set-filter': app.setScheduleFilter(filter); break;
     case 'edit-name': app.editUserName(e); break;

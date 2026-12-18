@@ -3,16 +3,30 @@
 // Single entry point for re-rendering after any state change.
 // RELEVANT FILES: scripts/member/state.js, scripts/member/screens/agenda.js, scripts/member/modal.js
 
+function getLazyScreenLoadingHTML(screen){
+  if (typeof skeletonLoaders === 'undefined') return '';
+  if (screen === 'history') return `<div class="history-screen screen-layout p-6 space-y-6">${skeletonLoaders.bookingCard()}</div>`;
+  return `<div class="screen-layout p-6 space-y-6">${skeletonLoaders.classCard()}</div>`;
+}
+
 // Render principal
 function render(){
   const screen = state.currentScreen;
   const showBrandDock = ['agenda', 'history', 'profile'].includes(screen);
   document.getElementById('agenda-background').hidden = !showBrandDock;
   let content = '';
-  if (screen === 'agenda') content = getAgendaScreenHTML();
-  else if (screen === 'history') content = getHistoryScreenHTML();
-  else if (screen === 'profile') content = getProfileScreenHTML();
-  else if (screen === 'classDetails') content = getClassDetailsScreenHTML(state.selectedClassId);
+  if (screen === 'agenda') {
+    content = getAgendaScreenHTML();
+  } else if (screen === 'history') {
+    if (typeof getHistoryScreenHTML === 'function') content = getHistoryScreenHTML();
+    else { content = getLazyScreenLoadingHTML(screen); if (typeof requestScreenChunk === 'function') void requestScreenChunk('history'); }
+  } else if (screen === 'profile') {
+    if (typeof getProfileScreenHTML === 'function') content = getProfileScreenHTML();
+    else { content = getLazyScreenLoadingHTML(screen); if (typeof requestScreenChunk === 'function') void requestScreenChunk('profile'); }
+  } else if (screen === 'classDetails') {
+    if (typeof getClassDetailsScreenHTML === 'function') content = getClassDetailsScreenHTML(state.selectedClassId);
+    else { content = getLazyScreenLoadingHTML(screen); if (typeof requestScreenChunk === 'function') void requestScreenChunk('classDetails'); }
+  }
   // Keep the shared status node alive when replacing a screen's markup.
   if (mainContent.contains(toastEl)) document.body.append(toastEl);
   mainContent.classList.toggle('has-class-details', screen === 'classDetails');
@@ -35,8 +49,13 @@ function render(){
       try{
         const user = firebase.auth().currentUser;
         if (!user) return showToast('Inicia sesión primero', 'error');
-        if (!isPushSupported()) return showToast('Este navegador no soporta notificaciones push.', 'error');
         btn.disabled = true;
+        if (typeof ensurePushPermissionAndToken !== 'function' && typeof ensurePushChunk === 'function') {
+          await ensurePushChunk();
+        }
+        if (typeof isPushSupported !== 'function' || !isPushSupported()) {
+          return showToast('Este navegador no soporta notificaciones push.', 'error');
+        }
         await ensurePushPermissionAndToken(user);
         showToast('Notificaciones activadas ✅', 'success');
         scheduleRender();

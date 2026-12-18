@@ -16,8 +16,12 @@ function getProfileScreenHTML(){
     ? `<img src="${DOMPurify.sanitize(user.photoURL)}" alt="" class="profile-avatar">`
     : `<span class="profile-avatar" aria-hidden="true">${initial}</span>`;
   // Push is "on" when the browser allows it and this phone saved its token (scripts/member/push.js).
-  const pushAvailable = typeof Notification !== 'undefined' && isPushSupported();
-  const pushOn = pushAvailable && Notification.permission === 'granted' && !!localStorage.getItem(LS_KEY);
+  const pushAvailable = typeof Notification !== 'undefined'
+    && (typeof isPushSupported === 'function'
+      ? isPushSupported()
+      : (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof window !== 'undefined' && 'PushManager' in window));
+  const tokenKey = typeof LS_KEY !== 'undefined' ? LS_KEY : 'fcm:lastToken';
+  const pushOn = pushAvailable && Notification.permission === 'granted' && !!localStorage.getItem(tokenKey);
 
   // Settings has no "Nombre" row: the pencil in the header edits the name.
   // The "Avisos" row shows only while push is on; while it is off, the reminders card already shows that state.

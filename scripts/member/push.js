@@ -19,8 +19,17 @@ async function registerSW() {
   return reg;
 }
 
+let messagingClient = null;
+function getMessagingClient(){
+  if (typeof messaging !== 'undefined' && messaging) return messaging;
+  if (!messagingClient && typeof firebase?.messaging === 'function') {
+    messagingClient = firebase.messaging();
+  }
+  return messagingClient;
+}
+
 function isPushSupported(){
-  return typeof firebase.messaging.isSupported === 'function' && firebase.messaging.isSupported();
+  return typeof firebase?.messaging?.isSupported === 'function' && firebase.messaging.isSupported();
 }
 
 function buildDeviceMetadata(){
@@ -73,8 +82,10 @@ async function removeToken(uid, token){
 let foregroundListenerAttached = false;
 function listenForegroundMessages(){
   if (foregroundListenerAttached) return;
+  const msg = getMessagingClient();
+  if (!msg) return;
   foregroundListenerAttached = true;
-  messaging.onMessage((payload) => {
+  msg.onMessage((payload) => {
     const title = payload.notification?.title || payload.data?.title || 'Notificación';
     const body  = payload.notification?.body  || payload.data?.body  || '';
     showToast(`${title}${body ? ': ' + body : ''}`);
@@ -94,7 +105,9 @@ async function ensureFreshFcmToken(uid, knownTokens){
   // SW listo
   const reg = window._msgSW || await registerSW();
   // Token actual
-  const token = await messaging.getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
+  const msg = getMessagingClient();
+  if (!msg) return;
+  const token = await msg.getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
   if (!token) return;
   const prev = localStorage.getItem(LS_KEY);
   const prevUid = localStorage.getItem(LS_UID_KEY);
@@ -118,7 +131,9 @@ async function ensurePushPermissionAndToken(user){
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') throw new Error('Permiso no concedido');
   const reg = window._msgSW || await registerSW();
-  const token = await messaging.getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
+  const msg = getMessagingClient();
+  if (!msg) throw new Error('Push no disponible');
+  const token = await msg.getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
   if (!token) throw new Error('No se obtuvo token FCM');
   // Wait for first-time user doc creation before writing fcmTokens on a new account.
   if (typeof state !== 'undefined' && state?.profileReady && state.currentUser?.uid === user.uid) {
@@ -137,8 +152,11 @@ window.ensurePushPermissionAndToken = ensurePushPermissionAndToken; // útil par
 // Limpieza si el usuario revoca permisos después
 // ===============================
 
-// Clears the saved token if the member later blocks notifications. Started by main.js.
+// Clears the saved token if the member later blocks notifications. Started when the push chunk loads.
+let permissionWatcherAttached = false;
 function watchNotificationPermission(){
+  if (permissionWatcherAttached) return;
+  permissionWatcherAttached = true;
   if (navigator.permissions?.query){
     // Permission observation must not delay auth setup or the first agenda render.
     try{
