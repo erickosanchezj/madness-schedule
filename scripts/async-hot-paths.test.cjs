@@ -225,7 +225,7 @@ test('waitlist expiration is queued only after both hold writes complete', async
   const user = { fcmTokens: { good: true } };
   const db = { collection: name => ({
     doc: id => ({
-      get: async () => ({ exists: true, get: key => (name === 'users' ? user : { name: 'Yoga' })[key] }),
+      get: async () => ({ exists: true, get: key => (name === 'users' ? user : { name: 'Yoga', capacity: 4, enrolledCount: 3 })[key] }),
       set: data => { written.push({ name, id, data }); return holds[written.length - 1].promise; },
     }),
     add: async () => {},
