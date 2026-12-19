@@ -9,10 +9,10 @@ const admin = require('firebase-admin');
 const { getFunctions } = require('firebase-admin/functions');
 const { pruneMultipleTokensInUsers } = require('../lib/pruneTokenInUsers');
 const { sendMulticast } = require('../lib/sendMulticast');
+const { extractUserTokens, capNotificationLogArray } = require('../lib/fcmTokens');
 
 const db = admin.firestore();
-const WAITLIST_EXPIRATION_FQFN =
-  'projects/madnessscheds/locations/us-central1/functions/onWaitlistExpiration';
+const WAITLIST_EXPIRATION_FQFN = 'projects/madnessscheds/locations/us-central1/functions/onWaitlistExpiration';
 const NOTIFICATION_WINDOW_MS = 5 * 60 * 1000;
 
 function toMillis(value) {
@@ -147,7 +147,7 @@ async function processWaitlistNotification(entry) {
     return;
   }
 
-  const tokens = Object.keys(userSnap.get('fcmTokens') || {});
+  const tokens = extractUserTokens(userSnap.get('fcmTokens'));
   if (tokens.length === 0) {
     // A member who cannot receive the opportunity must not block the queue.
     await db.collection('waitlists').doc(id).delete();
@@ -197,10 +197,11 @@ async function processWaitlistNotification(entry) {
     className,
     userName: userSnap.get('displayName') || userSnap.get('email') || '',
     sentAt: admin.firestore.FieldValue.serverTimestamp(),
-    tokensUsed: [...tokens],
+    totalTokens: tokens.length,
+    tokensUsed: capNotificationLogArray(tokens),
     successCount: res.successCount,
     failureCount: res.failureCount,
-    failedTokens,
+    failedTokens: capNotificationLogArray(failedTokens),
   };
 
   // Logging and token cleanup do not gate the independent hold writes.
@@ -208,18 +209,11 @@ async function processWaitlistNotification(entry) {
     pruneMultipleTokensInUsers(invalidTokens, { userSnaps: [userSnap] }),
     db.collection('notifications').add(notificationRecord),
     db.collection('waitlists').doc(id).set(
-      {
-        notifiedAt: admin.firestore.FieldValue.serverTimestamp(),
-        expiresAt,
-      },
+      { notifiedAt: admin.firestore.FieldValue.serverTimestamp(), expiresAt },
       { merge: true }
     ),
     db.collection('classes').doc(classId).set(
-      {
-        waitlistHoldUserId: userId,
-        waitlistHoldWaitlistId: id,
-        waitlistHoldExpiresAt: expiresAt,
-      },
+      { waitlistHoldUserId: userId, waitlistHoldWaitlistId: id, waitlistHoldExpiresAt: expiresAt },
       { merge: true }
     ),
   ]);

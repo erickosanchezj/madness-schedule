@@ -144,6 +144,7 @@ function statefulHarness(initialDocs) {
     'firebase-functions/v2/tasks': { onTaskDispatched: (_o, h) => h },
     'firebase-functions/v2/scheduler': { onSchedule: () => {} },
     '../lib/pruneTokenInUsers': { pruneMultipleTokensInUsers: async () => {} },
+    '../lib/fcmTokens': require('../functions/lib/fcmTokens'),
     '../lib/sendMulticast': { sendMulticast: async msg => { sent.push(msg); return { responses: msg.tokens.map(() => ({ success: true })), successCount: msg.tokens.length, failureCount: 0 }; } },
   };
   return {

@@ -43,6 +43,7 @@ function setup({ cls, bookings = [], waitlist = [], users = {}, pushFails = fals
         : { success: true });
       return { responses, successCount: responses.filter(r => r.success).length, failureCount: responses.filter(r => !r.success).length };
     } },
+    '../lib/fcmTokens': require('../functions/lib/fcmTokens'),
     '../lib/pruneTokenInUsers': { pruneMultipleTokensInUsers: async tokens => { pruned.push(...tokens); } },
   };
   const filename = path.resolve(__dirname, '../functions/src/cancelClass.js');
@@ -121,4 +122,20 @@ test('a missing class is reported and long reasons are cut to 140 characters', a
   const { cancelClass, db } = setup({ cls: trx });
   await cancelClass({ ...admin, data: { classId: 'c1', reason: 'x'.repeat(300) } });
   assert.equal(db.notification.reason.length, 140);
+});
+
+test('caps per-user fcmTokens extraction at 10 when a member holds 600 marker tokens', async () => {
+  const fcmTokens = Object.fromEntries(
+    Array.from({ length: 600 }, (_, i) => [`marker-token-${i}`, { platform: 'web' }])
+  );
+  const { cancelClass, db, sent } = setup({
+    cls: trx,
+    bookings: [{ id: 'b1', classId: 'c1', userId: 'member-1' }],
+    users: { 'member-1': { displayName: 'Bloated', fcmTokens } },
+  });
+  const result = await cancelClass({ ...admin, data: { classId: 'c1' } });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].tokens.length, 10);
+  assert.equal(db.notification.totalTokens, 10);
+  assert.equal(result.successCount, 10);
 });

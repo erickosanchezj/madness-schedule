@@ -153,6 +153,7 @@ test('booking deletion cleans stored reminders alongside the waitlist lookup', a
       delete: id => { deleted.push([target.split('/').pop(), id]); return cleanup.promise; },
     }) }) },
     '../lib/pruneTokenInUsers': {}, '../lib/sendMulticast': {},
+    '../lib/fcmTokens': require('../functions/lib/fcmTokens'),
   });
   const booking = {
     classId: 'class',
@@ -202,6 +203,7 @@ test('unlock notification overlaps token cleanup and logging with correct failed
     '../lib/pruneTokenInUsers': { pruneMultipleTokensInUsers: tokens => {
       cleaned.push(...tokens); return gate.promise;
     } },
+    '../lib/fcmTokens': require('../functions/lib/fcmTokens'),
     '../lib/sendMulticast': { sendMulticast: async () => ({
       responses: [{ success: true }, { success: false, error: { code: 'messaging/registration-token-not-registered' } }],
       successCount: 1, failureCount: 1,
@@ -241,6 +243,7 @@ test('waitlist expiration is queued only after both hold writes complete', async
       enqueue: async data => queued.push(data),
     }) }) },
     '../lib/pruneTokenInUsers': { pruneMultipleTokensInUsers: async () => {} },
+    '../lib/fcmTokens': require('../functions/lib/fcmTokens'),
     '../lib/sendMulticast': { sendMulticast: async () => ({
       responses: [{ success: true }], successCount: 1, failureCount: 0,
     }) },

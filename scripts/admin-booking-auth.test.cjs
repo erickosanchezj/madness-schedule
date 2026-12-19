@@ -80,6 +80,7 @@ function buildHarness(users, authRecords) {
     'firebase-admin/functions': { getFunctions: () => ({ taskQueue: () => ({ enqueue: async () => ({}) }) }) },
     '../lib/pruneTokenInUsers': { pruneMultipleTokensInUsers: async () => ({ prunedDocs: 0 }) },
     '../lib/verifiedAdmins': verifiedAdminsLib,
+    '../lib/fcmTokens': require('../functions/lib/fcmTokens'),
     '../lib/sendMulticast': {
       sendMulticast: async (payload) => {
         sentPayloads.push(JSON.parse(JSON.stringify(payload)));

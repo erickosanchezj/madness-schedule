@@ -7,6 +7,7 @@ const { onDocumentUpdated } = require('firebase-functions/v2/firestore');
 const admin = require('firebase-admin');
 const { pruneMultipleTokensInUsers } = require('../lib/pruneTokenInUsers');
 const { sendMulticast } = require('../lib/sendMulticast');
+const { extractUserTokens, capNotificationLogArray } = require('../lib/fcmTokens');
 
 const db = admin.firestore();
 const TITLE = 'Cuenta desbloqueada';
@@ -23,7 +24,7 @@ exports.onUserUnlockNotification = onDocumentUpdated(
     const isBlacklisted = after.blacklisted === true;
     if (!wasBlacklisted || isBlacklisted) return;
 
-    const tokens = Object.keys(after.fcmTokens || {});
+    const tokens = extractUserTokens(after.fcmTokens);
     if (tokens.length === 0) return;
 
     const { successCount, failureCount, responses } = await sendMulticast({
@@ -55,7 +56,8 @@ exports.onUserUnlockNotification = onDocumentUpdated(
         userId,
         userName: after.displayName || after.email || '', // admin list skips the user read
         sentAt: admin.firestore.FieldValue.serverTimestamp(),
-        tokensUsed: [...tokens],
+        totalTokens: tokens.length,
+        tokensUsed: capNotificationLogArray(tokens),
         successCount,
         failureCount,
       }),

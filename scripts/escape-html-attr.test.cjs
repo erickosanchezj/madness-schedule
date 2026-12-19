@@ -203,6 +203,19 @@ test('userCardHTML and renderUserCards block attribute injection in fcmTokens an
   assert.equal(pruneBtn.getAttribute('data-uid'), 'member-uid-1');
 });
 
+test('userCardHTML caps rendered .token-row blocks at 20 when a member holds 600 marker tokens', () => {
+  const { AdminPanel } = createAdminContext();
+  const fcmTokens = Object.fromEntries(
+    Array.from({ length: 600 }, (_, i) => [`marker-token-${i}`, { platform: 'web' }])
+  );
+  const html = AdminPanel.userCardHTML({ id: 'member-1', data: () => ({ fcmTokens }) }, 0);
+  const tags = parseTags(html);
+  const tokenRows = tags.filter((t) => t.tag === 'div' && t.hasClass('token-row'));
+
+  assert.equal(tokenRows.length, 20);
+  assert.match(html, /Mostrando 20 de 600 dispositivos \(580 ocultos\)/);
+});
+
 test('loadAttendeesForAttendance blocks attribute injection in userName and preserves dataset.userName', async () => {
   const { AdminPanel, getEl } = createAdminContext();
   AdminPanel.state.bookingsMap.set('class-1', [

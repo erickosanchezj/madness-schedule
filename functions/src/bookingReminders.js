@@ -8,6 +8,7 @@ const admin = require('firebase-admin');
 const { getFunctions } = require('firebase-admin/functions');
 const { pruneMultipleTokensInUsers } = require('../lib/pruneTokenInUsers');
 const { sendMulticast } = require('../lib/sendMulticast');
+const { extractUserTokens, capNotificationLogArray } = require('../lib/fcmTokens');
 const { filterVerifiedAdminDocs } = require('../lib/verifiedAdmins');
 const db = admin.firestore();
 const REMINDER_INTERVALS = [60, 30, 15];
@@ -88,7 +89,7 @@ async function sendAdminBookingNotification(booking, classData, bookingId) {
   const tokens = [];
   const adminTokenSummary = [];
   verifiedAdminDocs.forEach((doc) => {
-    const tokenList = Object.keys(doc.get('fcmTokens') || {});
+    const tokenList = extractUserTokens(doc.get('fcmTokens'));
     adminTokenSummary.push({ adminId: doc.id, tokenCount: tokenList.length });
     tokens.push(...tokenList);
   });
@@ -144,10 +145,11 @@ async function sendAdminBookingNotification(booking, classData, bookingId) {
     classDate,
     time,
     sentAt: admin.firestore.FieldValue.serverTimestamp(),
-    tokensUsed: [...tokens],
+    totalTokens: tokens.length,
+    tokensUsed: capNotificationLogArray(tokens),
     successCount: res.successCount,
     failureCount: res.failureCount,
-    failedTokens,
+    failedTokens: capNotificationLogArray(failedTokens),
   };
 
   await Promise.all([
@@ -243,7 +245,7 @@ exports.sendBookingReminder = onTaskDispatched(
     ]);
 
     const classData = classSnap.data() || {};
-    const tokens = Object.keys(userSnap.get('fcmTokens') || {});
+    const tokens = extractUserTokens(userSnap.get('fcmTokens'));
     if (tokens.length === 0) return;
 
     const title = classData.title || classData.name || 'Recordatorio de clase';
@@ -281,10 +283,11 @@ exports.sendBookingReminder = onTaskDispatched(
       userName: userSnap.get('displayName') || userSnap.get('email') || '',
       interval,
       sentAt: admin.firestore.FieldValue.serverTimestamp(),
-      tokensUsed: [...tokens],
+      totalTokens: tokens.length,
+      tokensUsed: capNotificationLogArray(tokens),
       successCount: res.successCount,
       failureCount: res.failureCount,
-      failedTokens,
+      failedTokens: capNotificationLogArray(failedTokens),
     };
 
     await Promise.all([

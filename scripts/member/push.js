@@ -9,6 +9,7 @@
 const VAPID_KEY = 'BDkzQqJ9a_NQssIIP6Pu-HQ1sxCOIwUiDW6OxCdKtvCmrSZMXpcjO-hdETrkPKycj-CfLSf75cskOC6HfHmYWRw';
 const LS_KEY = 'fcm:lastToken';
 const LS_UID_KEY = 'fcm:lastTokenUid';
+const MAX_FCM_TOKENS = 10;
 
 async function registerSW() {
   // Asegura scope correcto en GitHub Pages
@@ -52,15 +53,79 @@ function buildDeviceMetadata(){
   return metadata;
 }
 
-async function saveToken(uid, token, prevToken){
+// Extracts a numeric timestamp (ms) from a token entry so the most recent devices stay within the cap.
+function getTokenTimestampMs(meta){
+  if (!meta || typeof meta !== 'object') return 0;
+  const raw = meta.registeredAt ?? meta.updatedAt ?? meta.lastSeenAt;
+  if (!raw) return 0;
+  if (typeof raw.toMillis === 'function') return raw.toMillis();
+  if (typeof raw.toDate === 'function') {
+    const ms = raw.toDate().getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof raw.getTime === 'function') {
+    const ms = raw.getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string') {
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  const seconds = typeof raw.seconds === 'number' ? raw.seconds : raw._seconds;
+  const nanos = typeof raw.nanoseconds === 'number' ? raw.nanoseconds : raw._nanoseconds;
+  if (typeof seconds === 'number' && Number.isFinite(seconds)) {
+    return seconds * 1000 + Math.floor((Number.isFinite(nanos) ? nanos : 0) / 1e6);
+  }
+  return 0;
+}
+
+// Builds a single-write fcmTokens patch keeping the current device and the most recent other devices <= MAX_FCM_TOKENS.
+function buildTokenUpdate(existingTokens, token, prevToken, deviceMetadata){
+  const fcmTokens = { [token]: deviceMetadata };
+  if (prevToken && prevToken !== token){
+    fcmTokens[prevToken] = firebase.firestore.FieldValue.delete();
+  }
+  const source = existingTokens && typeof existingTokens === 'object' && !Array.isArray(existingTokens)
+    ? existingTokens
+    : {};
+  const others = [];
+  for (const key of Object.keys(source)) {
+    if (key === token || key === prevToken) continue;
+    const meta = source[key];
+    if (!meta) {
+      fcmTokens[key] = firebase.firestore.FieldValue.delete();
+      continue;
+    }
+    others.push({ key, ts: getTokenTimestampMs(meta) });
+  }
+  others.sort((a, b) => b.ts - a.ts);
+  for (const evicted of others.slice(MAX_FCM_TOKENS - 1)) {
+    fcmTokens[evicted.key] = firebase.firestore.FieldValue.delete();
+  }
+  return { fcmTokens, fcmUpdatedAt: new Date() };
+}
+
+async function saveToken(uid, token, prevToken, knownTokens){
   if (!uid || !token) return;
   const ref = db.collection('users').doc(uid);
   const deviceMetadata = buildDeviceMetadata();
-  const update = { fcmTokens: { [token]: deviceMetadata }, fcmUpdatedAt: new Date() };
-  if (prevToken && prevToken !== token){
-    update.fcmTokens[prevToken] = firebase.firestore.FieldValue.delete();
+  if (typeof db.runTransaction === 'function') {
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const existingTokens = snap?.exists ? (snap.data()?.fcmTokens || {}) : {};
+      const update = buildTokenUpdate(existingTokens, token, prevToken, deviceMetadata);
+      tx.set(ref, update, { merge: true });
+    });
+  } else {
+    let existingTokens = knownTokens;
+    if (existingTokens === undefined && typeof ref.get === 'function') {
+      const snap = await ref.get();
+      existingTokens = snap?.exists ? (snap.data()?.fcmTokens || {}) : {};
+    }
+    const update = buildTokenUpdate(existingTokens || {}, token, prevToken, deviceMetadata);
+    await ref.set(update, { merge: true });
   }
-  await ref.set(update, { merge:true });
   localStorage.setItem(LS_KEY, token);
   localStorage.setItem(LS_UID_KEY, uid);
 }
@@ -120,7 +185,7 @@ async function ensureFreshFcmToken(uid, knownTokens){
     return;
   }
   const prevToken = prev && prev !== token ? prev : undefined;
-  await saveToken(uid, token, prevToken);
+  await saveToken(uid, token, prevToken, knownTokens);
   listenForegroundMessages();
 }
 

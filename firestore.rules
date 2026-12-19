@@ -72,6 +72,20 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    // Cap member device tokens at 10, while still allowing legacy accounts above 10 to delete tokens.
+    function validMemberFcmTokens() {
+      return 'fcmTokens' in request.resource.data
+        && request.resource.data.fcmTokens is map
+        && (
+          request.resource.data.fcmTokens.size() <= 10
+          || (
+            'fcmTokens' in resource.data
+            && resource.data.fcmTokens is map
+            && request.resource.data.fcmTokens.size() < resource.data.fcmTokens.size()
+          )
+        );
+    }
+
     function validMemberProfileUpdate() {
       let affected = request.resource.data.diff(resource.data).affectedKeys();
       return affected.hasOnly([
@@ -88,7 +102,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && (!affected.hasAny(['displayName']) || ('displayName' in request.resource.data && request.resource.data.displayName is string))
         && (!affected.hasAny(['totalPass']) || ('totalPass' in request.resource.data && request.resource.data.totalPass is bool))
-        && (!affected.hasAny(['fcmTokens']) || ('fcmTokens' in request.resource.data && request.resource.data.fcmTokens is map))
+        && (!affected.hasAny(['fcmTokens']) || validMemberFcmTokens())
         && (!affected.hasAny(['fcmUpdatedAt']) || ('fcmUpdatedAt' in request.resource.data && request.resource.data.fcmUpdatedAt is timestamp));
     }
 

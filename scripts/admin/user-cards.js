@@ -3,6 +3,8 @@
 // Per-member actions shown when staff open a member from the members table.
 // RELEVANT FILES: scripts/admin/users.js, scripts/admin/blacklist.js, functions/index.js
 
+const MAX_VISIBLE_TOKENS = 20;
+
 Object.assign(AdminPanel, {
 
   // ---- USERS: Render tarjeta + cableado ----
@@ -44,7 +46,10 @@ Object.assign(AdminPanel, {
     if (!tokenEntries.length){
       return head + `<p class="text-sm text-zinc-400 mt-3">Sin dispositivos registrados.</p></div>`;
     }
-    const bodies = tokenEntries.map(([token, rawMeta],i)=>{
+    // Cap rendered device rows so legacy or bloated fcmTokens maps cannot stall the admin browser.
+    const visibleTokenEntries = tokenEntries.slice(0, MAX_VISIBLE_TOKENS);
+    const hiddenTokenCount = tokenEntries.length - visibleTokenEntries.length;
+    const bodies = visibleTokenEntries.map(([token, rawMeta],i)=>{
       const safeTokenAttr = this.escapeHtmlAttr(token);
       const displayToken = DOMPurify.sanitize(String(token).substring(0,30));
       const meta = rawMeta && typeof rawMeta === 'object' ? rawMeta : null;
@@ -111,7 +116,10 @@ Object.assign(AdminPanel, {
         </div>
       </div>
     `;}).join('');
-    return head + `<div class="mt-4 space-y-4">${bodies}</div></div>`;
+    const overflowNote = hiddenTokenCount > 0
+      ? `<p class="text-xs text-amber-300 mt-3">Mostrando ${visibleTokenEntries.length} de ${tokenEntries.length} dispositivos (${hiddenTokenCount} ocultos).</p>`
+      : '';
+    return head + `${overflowNote}<div class="mt-4 space-y-4">${bodies}</div></div>`;
   },
 
   wireUserCardButtons(){
