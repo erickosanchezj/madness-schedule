@@ -42,7 +42,7 @@ function getClassDetailsScreenHTML(classId){
       </div>
       <div class="class-detail-content">
         <header class="class-detail-hero">
-          <img src="${coverHelper.forClass(cls)}" class="class-detail-hero-image" alt="${safeNameAttr}">
+          <img src="${escapeHtmlAttr(coverHelper.forClass(cls))}" class="class-detail-hero-image" alt="${safeNameAttr}">
           <div class="class-detail-hero-content">
             ${countdown ? `<span class="class-pill">${countdown}</span>` : ''}
             <h1 class="class-detail-title">${safeName}</h1>

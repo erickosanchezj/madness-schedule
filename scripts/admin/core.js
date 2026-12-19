@@ -108,6 +108,18 @@ const AdminPanel = {
       .replace(/>/g, '&gt;');
   },
 
+  // Validates optional custom class image URLs: must be https:// without whitespace, quotes, or angle brackets (<=500 chars).
+  isValidHttpsImageUrl(value = ''){
+    const raw = String(value ?? '').trim();
+    if (!raw || raw.length > 500 || /[\s"'<>`\u0000-\u001f\u007f]/.test(raw)) return false;
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+    } catch {
+      return false;
+    }
+  },
+
   // Sanitizes text and escapes quotes/angle brackets for safe HTML attribute interpolation.
   escapeAttr(value = ''){
     return DOMPurify.sanitize(String(value), { ALLOWED_TAGS: [] })

@@ -42,11 +42,28 @@ service cloud.firestore {
         && (!('frequency' in d) || d.frequency in ['daily3', 'daily', 'once', 'always']);
     }
 
+    // Optional class cover URL must be empty or an https:// URL without quotes, angle brackets, or whitespace.
+    function validClassImage(d) {
+      return !('image' in d)
+        || (d.image is string
+          && d.image.size() <= 500
+          && (d.image == '' || d.image.matches('https://[^\\s"\'<>`]+')));
+    }
+
+    // True when an update leaves the class image field untouched (preserving legacy covers on unrelated edits).
+    function classImageUnchanged() {
+      return (!('image' in request.resource.data) && !('image' in resource.data))
+        || ('image' in request.resource.data
+          && 'image' in resource.data
+          && request.resource.data.image == resource.data.image);
+    }
+
     // ===== CLASSES (Refined) =====
     match /classes/{classId} {
       allow read: if true;
-      allow create, update, delete: if isAdmin();
-
+      allow create: if isAdmin() && validClassImage(request.resource.data);
+      allow update: if isAdmin() && (classImageUnchanged() || validClassImage(request.resource.data));
+      allow delete: if isAdmin();
     }
 
     // ===== BOOKINGS =====

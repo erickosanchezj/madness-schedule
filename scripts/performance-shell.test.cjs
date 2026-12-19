@@ -367,7 +367,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
   listeners.get('install')({ waitUntil: (p) => waitPromises.push(p) });
   await Promise.all(waitPromises);
   assert.equal(skippedWaiting, true);
-  const currentBucket = cacheStore.get('madness-shell-v7');
+  const currentBucket = cacheStore.get('madness-shell-v8');
   const expectedImageUrls = [
     '/images/backgrounds/madness-texture-mobile.webp?v=20261218-img',
     '/images/madness-cross-training-logo.webp?v=20261218-img',
@@ -394,7 +394,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
   await Promise.all(waitPromises);
   assert.equal(claimedClients, true);
   assert.equal(cacheStore.has('madness-shell-old'), false);
-  assert.equal(cacheStore.has('madness-shell-v7'), true);
+  assert.equal(cacheStore.has('madness-shell-v8'), true);
 
   // 3. Bypass non-GET and all third-party origins
   const bypassCases = [
@@ -432,7 +432,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
   releasePut();
   await swrDone;
   assert.equal(
-    cacheStore.get('madness-shell-v7').get(bundleCssPath).body,
+    cacheStore.get('madness-shell-v8').get(bundleCssPath).body,
     `network:https://madness.chinito.cc${bundleCssPath}`
   );
 
@@ -468,7 +468,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
   assert.equal((await heroMissRes).body, `network:https://madness.chinito.cc${heroUrl}`);
   assert.equal(imageFetchCount, 1);
   await Promise.all(heroMissWaits);
-  assert.ok(cacheStore.get('madness-shell-v7').has(heroUrl), 'Versioned image miss must be stored in cache');
+  assert.ok(cacheStore.get('madness-shell-v8').has(heroUrl), 'Versioned image miss must be stored in cache');
   fetchImpl = origFetchImpl;
 
   // 5. Cache-miss asset and online navigation keep cache.put in event.waitUntil and survive storage errors
@@ -557,8 +557,8 @@ test('member images, CSS light layers, thumbnails, and byte/RGBA budgets stay op
   assert.match(themeCss, /\.app-stage::before\s*\{[\s\S]*?radial-gradient\(/);
   assert.ok(themeCss.includes('.app-stage:has(#agenda-background[hidden])::after'), 'Preserve #agenda-background hidden rule');
 
-  // 2. coverHelper provides versioned thumbnails and full covers with fallbacks
-  const helperCtx = { Intl, Date, Number, String };
+  // 2. coverHelper provides versioned thumbnails and full covers with fallbacks and rejects unsafe URLs
+  const helperCtx = { Intl, Date, Number, String, URL };
   const coverHelper = vm.runInNewContext(`${read('scripts/member/helpers.js')}\n;coverHelper;`, helperCtx);
   assert.equal(coverHelper.thumbForClassName('Funcional'), 'images/thumbs/functional.webp?v=20261218-img');
   assert.equal(coverHelper.thumbForClassName('Capoeira'), 'images/thumbs/capoeira.webp?v=20261218-img');
@@ -566,21 +566,25 @@ test('member images, CSS light layers, thumbnails, and byte/RGBA budgets stay op
   assert.equal(coverHelper.thumbForClassName('TRX'), 'images/thumbs/trx.webp?v=20261218-img');
   assert.equal(coverHelper.thumbForClassName('Yoga'), 'images/thumbs/yoga.webp?v=20261218-img');
   assert.equal(coverHelper.thumbForClass({ name: 'Custom', image: 'https://example.com/a.webp' }), 'https://example.com/a.webp');
+  assert.equal(coverHelper.thumbForClass({ name: 'Custom', image: 'javascript:alert(1)' }), 'images/icon-192x192.png');
+  assert.equal(coverHelper.thumbForClass({ name: 'Custom', image: 'https://example.com/a.png" data-probe="attr-injected' }), 'images/icon-192x192.png');
   assert.equal(coverHelper.thumbForClass({ name: 'Custom' }), 'images/icon-192x192.png');
   assert.equal(coverHelper.forClassName('Funcional'), 'images/functional.webp?v=20261218-img');
   assert.equal(coverHelper.forClass({ name: 'Custom', image: 'https://example.com/b.webp' }), 'https://example.com/b.webp');
+  assert.equal(coverHelper.forClass({ name: 'Custom', image: 'javascript:alert(1)' }), 'images/icon-192x192.png');
+  assert.equal(coverHelper.forClass({ name: 'Custom', image: 'https://example.com/a.png" data-probe="attr-injected' }), 'images/icon-192x192.png');
   assert.equal(coverHelper.forClass({ name: 'Custom' }), 'images/icon-192x192.png');
 
-  // 3. Agenda and History rows use thumbForClass with 44x44 dimensions; hero cards keep forClassName/forClass
+  // 3. Agenda and History rows use thumbForClass with 44x44 dimensions and escapeHtmlAttr; hero cards keep forClassName/forClass
   const agendaJs = read('scripts/member/screens/agenda.js');
   const historyJs = read('scripts/member/screens/history.js');
   const detailsJs = read('scripts/member/screens/class-details.js');
-  assert.match(agendaJs, /<img src="\$\{coverHelper\.thumbForClass\(cls\)\}" alt="" width="44" height="44"/);
+  assert.match(agendaJs, /<img src="\$\{escapeHtmlAttr\(coverHelper\.thumbForClass\(cls\)\)\}" alt="" width="44" height="44"/);
   assert.match(agendaJs, /coverHelper\.forClassName\(next\.className\)/);
   assert.match(historyJs, /coverHelper\.thumbForClass\(related\)/);
   assert.match(historyJs, /coverHelper\.thumbForClassName\(booking\.className/);
-  assert.match(historyJs, /<img src="\$\{cover\}" alt="" width="44" height="44"/);
-  assert.match(detailsJs, /coverHelper\.forClass\(cls\)/);
+  assert.match(historyJs, /<img src="\$\{escapeHtmlAttr\(cover\)\}" alt="" width="44" height="44"/);
+  assert.match(detailsJs, /<img src="\$\{escapeHtmlAttr\(coverHelper\.forClass\(cls\)\)\}" class="class-detail-hero-image"/);
 
   // 4. Asset dimensions and byte/RGBA budgets
   const bgPath = path.join(ROOT, 'images/backgrounds/madness-texture-mobile.webp');

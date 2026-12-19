@@ -171,3 +171,35 @@ test('admin with Auth custom claim retains full update permissions', async () =>
     subscriptionStatus: 'paid',
   }));
 });
+
+test('admin class writes validate image on create and when image changes, while preserving legacy covers on unrelated edits', async () => {
+  const ref = doc(adminDb(), 'classes', 'cls-cover-test');
+  await assertFails(setDoc(ref, { name: 'Boxeo', image: 'javascript:alert(1)' }));
+  await assertFails(setDoc(ref, { name: 'Boxeo', image: 'http://example.com/boxeo.webp' }));
+  await assertSucceeds(setDoc(ref, { name: 'Boxeo' }));
+  await assertSucceeds(setDoc(ref, { name: 'Boxeo', image: '' }, { merge: true }));
+  await assertSucceeds(setDoc(ref, { name: 'Boxeo', image: 'https://example.com/boxeo.webp' }, { merge: true }));
+
+  await assertFails(setDoc(ref, { name: 'Boxeo', image: 'javascript:alert(1)' }, { merge: true }));
+  await assertFails(setDoc(ref, { name: 'Boxeo', image: 'http://example.com/boxeo.webp' }, { merge: true }));
+  await assertFails(setDoc(ref, { name: 'Boxeo', image: 'https://example.com/a.png" data-probe="attr-injected' }, { merge: true }));
+  await assertFails(setDoc(ref, { name: 'Boxeo', image: 'https://example.com/<svg>' }, { merge: true }));
+  await assertFails(setDoc(ref, { name: 'Boxeo', image: `https://example.com/${'a'.repeat(500)}` }, { merge: true }));
+  await assertFails(setDoc(ref, { name: 'Boxeo', image: 12345 }, { merge: true }));
+
+  // Seed a legacy class doc with a non-https cover and verify unrelated admin edits still succeed.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'classes', 'cls-legacy-cover'), {
+      name: 'Boxeo',
+      enrolledCount: 2,
+      image: 'http://legacy.invalid/boxeo.png',
+    });
+  });
+
+  const legacyRef = doc(adminDb(), 'classes', 'cls-legacy-cover');
+  await assertSucceeds(setDoc(legacyRef, { name: 'Boxeo Nocturno' }, { merge: true }));
+  await assertSucceeds(updateDoc(legacyRef, { enrolledCount: 5 }));
+  await assertFails(updateDoc(legacyRef, { image: 'http://insecure.example/new.png' }));
+  await assertFails(updateDoc(legacyRef, { image: 'javascript:alert(1)' }));
+  await assertSucceeds(updateDoc(legacyRef, { image: 'https://example.com/boxeo-new.webp' }));
+});
