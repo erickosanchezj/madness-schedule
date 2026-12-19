@@ -117,16 +117,32 @@ const coverHelper = {
     const key = this.keyByName(name);
     return key ? `images/thumbs/${key}.webp?v=${COVER_IMAGE_VERSION}` : null;
   },
+  // Allows only safe https:// URLs (no quotes, whitespace, or angle brackets) or relative images/ paths.
+  safeImageUrl(value){
+    if (typeof value !== 'string') return null;
+    const raw = value.trim();
+    if (!raw || raw.length > 500 || /[\s"'<>`\u0000-\u001f\u007f]/.test(raw)) return null;
+    if (/^images\/[a-zA-Z0-9._/-]+(?:\?[a-zA-Z0-9._=&-]+)?$/.test(raw) && !raw.includes('..') && !raw.includes('//')) {
+      return raw;
+    }
+    if (typeof URL !== 'function') return null;
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'https:' && parsed.hostname ? parsed.href : null;
+    } catch {
+      return null;
+    }
+  },
   forClassName(name){
     return this.byName(name)||'images/icon-192x192.png';
   },
   forClass(cls){
-    return this.byName(cls?.name)||cls?.image||'images/icon-192x192.png';
+    return this.byName(cls?.name)||this.safeImageUrl(cls?.image)||'images/icon-192x192.png';
   },
   thumbForClassName(name){
     return this.thumbByName(name)||'images/icon-192x192.png';
   },
   thumbForClass(cls){
-    return this.thumbByName(cls?.name)||cls?.image||'images/icon-192x192.png';
+    return this.thumbByName(cls?.name)||this.safeImageUrl(cls?.image)||'images/icon-192x192.png';
   }
 };

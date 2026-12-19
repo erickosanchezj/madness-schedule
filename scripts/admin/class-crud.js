@@ -54,6 +54,11 @@ Object.assign(AdminPanel, {
         return;
       }
 
+      if (imageInput && !this.isValidHttpsImageUrl(imageInput)){
+        this.showToast({ title:'URL de imagen inválida', message:'Usa una URL https:// válida sin espacios ni comillas.', variant:'error' });
+        return;
+      }
+
       const data = {
         name,
         instructor: instructor || 'Por Asignar',
@@ -64,7 +69,8 @@ Object.assign(AdminPanel, {
       };
 
       if (!data.image){
-        data.image = cls.image || `https://placehold.co/400x250/1f2937/ffffff?text=${encodeURIComponent(name)}`;
+        const existingImage = this.isValidHttpsImageUrl(cls.image) ? cls.image.trim() : '';
+        data.image = existingImage || `https://placehold.co/400x250/1f2937/ffffff?text=${encodeURIComponent(name)}`;
       }
 
       if (enrolledEl){

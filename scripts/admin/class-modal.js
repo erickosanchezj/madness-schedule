@@ -83,6 +83,11 @@ Object.assign(AdminPanel, {
       return;
     }
 
+    if (data.image && !this.isValidHttpsImageUrl(data.image)){
+      this.showToast({ title:'URL de imagen inválida', message:'Usa una URL https:// válida sin espacios ni comillas.', variant:'error' });
+      return;
+    }
+
     const safeCapacity = Math.round(Math.min(30, Math.max(1, Number(data.capacity) || 15)));
     const safeDuration = Math.round(Math.min(960, Math.max(30, Number(data.duration) || 60)));
     data.capacity = safeCapacity;

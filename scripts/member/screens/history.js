@@ -156,7 +156,7 @@ function historyListHTML(recent){
           <div class="schedule-row history-row">
             <time class="schedule-time">${timeFmt.format(start)}</time>
             <span class="schedule-card">
-              <img src="${cover}" alt="" width="44" height="44" loading="lazy" decoding="async">
+              <img src="${escapeHtmlAttr(cover)}" alt="" width="44" height="44" loading="lazy" decoding="async">
               <span class="schedule-info">
                 <span class="schedule-name">${name}${instructor ? ` <span>· ${instructor}</span>` : ''}</span>
                 <span class="schedule-status is-${tone}">${text}</span>
