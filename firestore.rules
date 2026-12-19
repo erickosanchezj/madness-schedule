@@ -62,7 +62,8 @@ service cloud.firestore {
         ])
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
           'admin', 'totalPassVerified', 'subscriptionPaidDate', 'subscriptionStatus',
-          'blacklisted', 'lateCancellations', 'blacklistedAt', 'lastCancelAt', 'subscriptionType'
+          'subscriptionGraceUntil', 'blacklisted', 'lateCancellations', 'blacklistedAt',
+          'lastCancelAt', 'subscriptionType'
         ])
         && 'email' in request.resource.data
         && request.resource.data.email == resource.data.email
@@ -79,7 +80,8 @@ service cloud.firestore {
       allow read: if (isSignedIn() && request.auth.uid == userId) ||
       isAdmin();
       allow create: if isSignedIn() && request.auth.uid == userId &&
-        request.resource.data.keys().hasOnly(['email', 'displayName', 'photoURL', 'createdAt', 'subscriptionType']);
+        request.resource.data.keys().hasOnly(['email', 'displayName', 'photoURL', 'createdAt', 'subscriptionType']) &&
+        (!('subscriptionType' in request.resource.data) || request.resource.data.subscriptionType == 'monthly');
       allow update: if (
           isSignedIn()
           && request.auth.uid == userId

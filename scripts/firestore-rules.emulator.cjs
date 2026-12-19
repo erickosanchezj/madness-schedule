@@ -50,6 +50,7 @@ beforeEach(async () => {
       createdAt: Timestamp.fromDate(new Date('2026-01-01T00:00:00Z')),
       subscriptionType: 'monthly',
       subscriptionStatus: 'unpaid',
+      subscriptionGraceUntil: Timestamp.fromDate(new Date('2026-06-10T00:00:00Z')),
       blacklisted: true,
       lateCancellations: 3,
       blacklistedAt: Timestamp.fromDate(new Date('2026-06-01T00:00:00Z')),
@@ -88,12 +89,42 @@ test('member cannot delete required profile fields email or createdAt or overwri
   await assertFails(setDoc(ref, { displayName: 'Wiped' }));
 });
 
-test('member cannot modify lastCancelAt, subscriptionType, photoURL, or lastActivity', async () => {
+test('member cannot modify lastCancelAt, subscriptionType, subscriptionGraceUntil, photoURL, or lastActivity', async () => {
   const ref = doc(memberDb(), 'users', MEMBER_UID);
   await assertFails(setDoc(ref, { lastCancelAt: Timestamp.now() }, { merge: true }));
   await assertFails(setDoc(ref, { subscriptionType: 'dropin' }, { merge: true }));
+  await assertFails(setDoc(ref, { subscriptionGraceUntil: Timestamp.now() }, { merge: true }));
+  await assertFails(updateDoc(ref, { subscriptionGraceUntil: deleteField() }));
   await assertFails(setDoc(ref, { photoURL: 'https://evil.test/x.png' }, { merge: true }));
   await assertFails(setDoc(ref, { lastActivity: Timestamp.now() }, { merge: true }));
+});
+
+test('member cannot self-assign dropin or totalpass on create, but can omit subscriptionType', async () => {
+  const dropinUid = 'new-dropin';
+  await assertFails(setDoc(doc(testEnv.authenticatedContext(dropinUid).firestore(), 'users', dropinUid), {
+    email: 'dropin@example.com',
+    displayName: '',
+    photoURL: '',
+    subscriptionType: 'dropin',
+    createdAt: Timestamp.now(),
+  }));
+
+  const tpUid = 'new-totalpass';
+  await assertFails(setDoc(doc(testEnv.authenticatedContext(tpUid).firestore(), 'users', tpUid), {
+    email: 'tp@example.com',
+    displayName: '',
+    photoURL: '',
+    subscriptionType: 'totalpass',
+    createdAt: Timestamp.now(),
+  }));
+
+  const omittedUid = 'new-omitted';
+  await assertSucceeds(setDoc(doc(testEnv.authenticatedContext(omittedUid).firestore(), 'users', omittedUid), {
+    email: 'omitted@example.com',
+    displayName: '',
+    photoURL: '',
+    createdAt: Timestamp.now(),
+  }));
 });
 
 test('member cannot write invalid types to allowed fields', async () => {

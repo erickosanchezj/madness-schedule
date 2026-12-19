@@ -19,9 +19,20 @@ function asDate(value) {
   return value instanceof Date ? value : null;
 }
 
+const VALID_SUBSCRIPTION_TYPES = new Set(["monthly", "dropin", "totalpass"]);
+
+// Missing or unrecognized subscription types fall back to "monthly" so unpaid accounts fail closed.
+function normalizeSubscriptionType(value) {
+  return typeof value === "string" && VALID_SUBSCRIPTION_TYPES.has(value) ? value : "monthly";
+}
+
 function isBlockedSubscription(user, now) {
-  if (user.subscriptionType !== "monthly" || user.subscriptionStatus === "paid") return false;
-  const graceUntil = asDate(user.subscriptionGraceUntil);
+  const profile = user || {};
+  const subscriptionType = normalizeSubscriptionType(profile.subscriptionType);
+  if (subscriptionType === "dropin") return false;
+  if (subscriptionType === "totalpass") return profile.totalPassVerified !== true;
+  if (profile.subscriptionStatus === "paid") return false;
+  const graceUntil = asDate(profile.subscriptionGraceUntil);
   return !graceUntil || graceUntil.getTime() <= now.getTime();
 }
 
@@ -172,4 +183,4 @@ async function leaveWaitlist(request) {
   return { ok: true };
 }
 
-module.exports = { createBooking, joinWaitlist, leaveWaitlist };
+module.exports = { createBooking, joinWaitlist, leaveWaitlist, isBlockedSubscription };
