@@ -187,29 +187,41 @@ Object.assign(AdminPanel, {
   },
 
   // ---- AUTH ----
+  formatAuthError(err) {
+    const code = err && err.code;
+    if (
+      code === 'auth/captcha-check-failed' ||
+      code === 'auth/missing-recaptcha-token' ||
+      code === 'auth/invalid-recaptcha-token' ||
+      code === 'auth/invalid-recaptcha-action' ||
+      code === 'auth/invalid-recaptcha-client-type' ||
+      code === 'auth/invalid-recaptcha-version' ||
+      code === 'auth/recaptcha-not-enabled'
+    ) {
+      return 'No se pudo completar la verificación de seguridad. Recarga la página e intenta de nuevo.';
+    }
+    if (code === 'auth/too-many-requests') {
+      return 'Demasiados intentos. Espera unos minutos antes de volver a intentarlo.';
+    }
+    return 'Error: ' + ((err && err.message) || 'No se pudo iniciar sesión.');
+  },
   login() {
-      // 1. Get the Turnstile token from the widget
-      const turnstileToken = turnstile.getResponse();
+    const email = document.getElementById('email-input').value.trim();
+    const pass  = document.getElementById('password-input').value;
+    const errEl = document.getElementById('error-message');
+    errEl.classList.add('hidden');
 
-      const email = document.getElementById('email-input').value.trim();
-      const pass  = document.getElementById('password-input').value;
-      const errEl = document.getElementById('error-message');
-      errEl.classList.add('hidden');
+    if (!email || !pass) {
+      errEl.textContent = 'Ingresa correo y contraseña.';
+      errEl.classList.remove('hidden');
+      return;
+    }
 
-      // 2. Check if the token exists
-      if (!turnstileToken) {
-          errEl.textContent = 'Completa la verificación de seguridad.';
-          errEl.classList.remove('hidden');
-          return; // Stop the login attempt if no token
-      }
-
-      // 3. If token exists, proceed with Firebase auth
-      this.auth.signInWithEmailAndPassword(email, pass).catch(err => {
-          errEl.textContent = 'Error: ' + err.message;
-          errEl.classList.remove('hidden');
-          // Reset the widget if login fails so the user can try again
-          turnstile.reset();
-      });
+    // Bot protection is enforced server-side by Firebase Identity Platform (reCAPTCHA Enterprise).
+    this.auth.signInWithEmailAndPassword(email, pass).catch(err => {
+      errEl.textContent = this.formatAuthError(err);
+      errEl.classList.remove('hidden');
+    });
   },
   logout(){
     this.stopCurrentTimeTicker();

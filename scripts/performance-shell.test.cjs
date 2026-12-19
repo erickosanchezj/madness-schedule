@@ -1,5 +1,5 @@
 // scripts/performance-shell.test.cjs
-// Regression tests for render-blocking asset removal, lazy Turnstile loading, and SW shell caching.
+// Regression tests for render-blocking asset removal, auth screen loading, and SW shell caching.
 // Guards against reintroducing CSS @import chains, blocking scripts, duplicate logos, or missing SW cache logic.
 // RELEVANT FILES: index.html, admin.html, styles/app.css, scripts/member/auth.js, service-worker.js
 const { test } = require('node:test');
@@ -145,23 +145,23 @@ test('index.html inlines iOS viewport guard and unifies lazy brand logo tags', (
   }
 });
 
-test('Turnstile is absent from index.html and dynamically injected once only on renderAuthScreen', async () => {
+test('Turnstile is absent from index.html, admin.html, and renderAuthScreen renders an enabled auth button', () => {
   const html = read('index.html');
+  const adminHtml = read('admin.html');
   assert.equal(html.includes('challenges.cloudflare.com/turnstile'), false);
+  assert.equal(adminHtml.includes('challenges.cloudflare.com/turnstile'), false);
+  assert.equal(adminHtml.includes('cf-turnstile'), false);
 
   const appended = [];
-  const rendered = [];
   const authButton = { disabled: false, onclick: null };
   const authToggle = { onclick: null };
-  const widgetContainer = { dataset: {}, isConnected: true };
   const win = { addEventListener() {} };
   const doc = {
     head: { appendChild(el) { appended.push(el); } },
     createElement: () => ({ src: '', async: false, defer: false, onload: null, onerror: null, addEventListener() {}, remove() {} }),
-    querySelector: (sel) => appended.find((s) => sel.includes(s.src)) || null,
+    querySelector: () => null,
     getElementById: (id) => (
       id === 'auth-button' ? authButton
-      : id === 'turnstile-widget' ? widgetContainer
       : id === 'auth-toggle' ? authToggle
       : null
     ),
@@ -178,27 +178,14 @@ test('Turnstile is absent from index.html and dynamically injected once only on 
   };
   vm.runInNewContext(read('scripts/member/auth.js'), ctx);
 
-  // Before renderAuthScreen is called (signed-in path), zero Turnstile scripts are injected.
-  assert.equal(appended.length, 0);
-
-  // Calling renderAuthScreen injects Turnstile once and disables button until ready.
   ctx.renderAuthScreen(true);
-  assert.equal(appended.length, 1);
-  assert.equal(appended[0].src, 'https://challenges.cloudflare.com/turnstile/v0/api.js');
-  assert.equal(appended[0].async, true);
-  assert.equal(appended[0].defer, true);
-  assert.equal(authButton.disabled, true);
+  assert.equal(appended.length, 0, 'renderAuthScreen must not inject Cloudflare Turnstile');
+  assert.equal(ctx.authContainer.innerHTML.includes('turnstile-widget'), false);
+  assert.equal(authButton.disabled, false);
+  assert.equal(typeof authButton.onclick, 'function');
 
-  // Toggling to register while script is in-flight must not inject a duplicate script.
   ctx.renderAuthScreen(false);
-  assert.equal(appended.length, 1);
-
-  // Once script loads and exposes window.turnstile.render, widget renders and button enables.
-  win.turnstile = { render: (el, opts) => rendered.push({ el, opts }) };
-  appended[0].onload();
-  await tick();
-  assert.equal(rendered.length, 1);
-  assert.equal(rendered[0].opts.sitekey, '0x4AAAAAABwCDMFGoF_Z-wjY');
+  assert.equal(appended.length, 0);
   assert.equal(authButton.disabled, false);
 });
 
@@ -367,7 +354,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
   listeners.get('install')({ waitUntil: (p) => waitPromises.push(p) });
   await Promise.all(waitPromises);
   assert.equal(skippedWaiting, true);
-  const currentBucket = cacheStore.get('madness-shell-v9');
+  const currentBucket = cacheStore.get('madness-shell-v10');
   const expectedImageUrls = [
     '/images/backgrounds/madness-texture-mobile.webp?v=20261218-img',
     '/images/madness-cross-training-logo.webp?v=20261218-img',
@@ -394,7 +381,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
   await Promise.all(waitPromises);
   assert.equal(claimedClients, true);
   assert.equal(cacheStore.has('madness-shell-old'), false);
-  assert.equal(cacheStore.has('madness-shell-v9'), true);
+  assert.equal(cacheStore.has('madness-shell-v10'), true);
 
   // 3. Bypass non-GET and all third-party origins
   const bypassCases = [
@@ -403,7 +390,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
     { method: 'GET', url: 'https://identitytoolkit.googleapis.com/v1/accounts', mode: 'cors' },
     { method: 'GET', url: 'https://us-central1-madnessscheds.cloudfunctions.net/createBooking', mode: 'cors' },
     { method: 'GET', url: 'https://fcmregistrations.googleapis.com/v1/projects/madnessscheds', mode: 'cors' },
-    { method: 'GET', url: 'https://challenges.cloudflare.com/turnstile/v0/api.js', mode: 'no-cors' },
+    { method: 'GET', url: 'https://www.google.com/recaptcha/enterprise.js', mode: 'no-cors' },
     { method: 'GET', url: 'https://www.googletagmanager.com/gtag/js?id=G-897Y4PVBEN', mode: 'no-cors' },
   ];
   for (const request of bypassCases) {
@@ -432,7 +419,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
   releasePut();
   await swrDone;
   assert.equal(
-    cacheStore.get('madness-shell-v9').get(bundleCssPath).body,
+    cacheStore.get('madness-shell-v10').get(bundleCssPath).body,
     `network:https://madness.chinito.cc${bundleCssPath}`
   );
 
@@ -468,7 +455,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
   assert.equal((await heroMissRes).body, `network:https://madness.chinito.cc${heroUrl}`);
   assert.equal(imageFetchCount, 1);
   await Promise.all(heroMissWaits);
-  assert.ok(cacheStore.get('madness-shell-v9').has(heroUrl), 'Versioned image miss must be stored in cache');
+  assert.ok(cacheStore.get('madness-shell-v10').has(heroUrl), 'Versioned image miss must be stored in cache');
   fetchImpl = origFetchImpl;
 
   // 5. Cache-miss asset and online navigation keep cache.put in event.waitUntil and survive storage errors

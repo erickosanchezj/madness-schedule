@@ -3,25 +3,36 @@
 // All server calls go through Cloud Functions callables from here.
 // RELEVANT FILES: scripts/member/interactions.js, scripts/member/firebase.js, functions/src/memberBooking.js
 
+const BOT_AUTH_ERROR_CODES = new Set([
+  'auth/captcha-check-failed',
+  'auth/missing-recaptcha-token',
+  'auth/invalid-recaptcha-token',
+  'auth/invalid-recaptcha-action',
+  'auth/invalid-recaptcha-client-type',
+  'auth/invalid-recaptcha-version',
+  'auth/recaptcha-not-enabled',
+]);
+
+function formatMemberAuthError(err) {
+  const code = err?.code;
+  if (BOT_AUTH_ERROR_CODES.has(code)) {
+    return 'No se pudo completar la verificación de seguridad. Recarga la página e intenta de nuevo.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Demasiados intentos. Espera unos minutos antes de volver a intentarlo.';
+  }
+  return err?.message || 'No se pudo completar la autenticación. Intenta de nuevo.';
+}
+
 const app = {
   handleAuth: (isLogin)=>{
-    const turnstileApi = window.turnstile;
-    if (!turnstileApi || typeof turnstileApi.getResponse !== 'function'){
-      alert('La verificación de seguridad se está inicializando. Intenta de nuevo en unos segundos.');
-      return;
-    }
-
-    const turnstileToken = turnstileApi.getResponse();
-    const email = document.getElementById('email-input').value;
+    const email = document.getElementById('email-input').value.trim();
     const pass  = document.getElementById('password-input').value;
-    if (!turnstileToken) {
-      alert('Por favor, completa la verificación de seguridad.');  
-      return;  
-    }
     if (!email || !pass){ alert('Por favor, ingresa correo y contraseña.'); return; }
     loadingSpinner.classList.remove('hidden');
+    // Bot protection is enforced server-side by Firebase Identity Platform (reCAPTCHA Enterprise).
     const p = isLogin ? auth.signInWithEmailAndPassword(email,pass) : auth.createUserWithEmailAndPassword(email,pass);
-    p.catch(err=>{ alert(err.message); loadingSpinner.classList.add('hidden'); });
+    p.catch(err=>{ alert(formatMemberAuthError(err)); loadingSpinner.classList.add('hidden'); });
   },
   logout: ()=> auth.signOut(),
   editUserName: async (event)=>{
