@@ -36,6 +36,14 @@ function isBlockedSubscription(user, now) {
   return !graceUntil || graceUntil.getTime() <= now.getTime();
 }
 
+function getBlockedSubscriptionMessage(user, now) {
+  if (!isBlockedSubscription(user, now)) return null;
+  if (normalizeSubscriptionType(user?.subscriptionType) === "totalpass") {
+    return "Tu cuenta TotalPass está pendiente de verificación.";
+  }
+  return "Tu suscripción mensual requiere pago.";
+}
+
 async function createBooking(request) {
   if (!request.auth) throw new HttpsError("unauthenticated", "Auth required.");
 
@@ -56,8 +64,9 @@ async function createBooking(request) {
     if (user.blacklisted === true) {
       throw new HttpsError("permission-denied", "Tu cuenta está bloqueada temporalmente.");
     }
-    if (isBlockedSubscription(user, now)) {
-      throw new HttpsError("failed-precondition", "Tu suscripción mensual requiere pago.");
+    const blockedMessage = getBlockedSubscriptionMessage(user, now);
+    if (blockedMessage) {
+      throw new HttpsError("failed-precondition", blockedMessage);
     }
     const lastCancelAt = asDate(user.lastCancelAt);
     if (lastCancelAt && now.getTime() - lastCancelAt.getTime() < COOLDOWN_MS) {

@@ -107,6 +107,16 @@ Object.assign(AdminPanel, {
         return;
       }
 
+      // Assigning TotalPass uses the explicit verification flow so server-side booking checks see totalPassVerified: true.
+      if (newType === 'totalpass') {
+        try {
+          await this.verifyTotalPass(userId, true);
+        } finally {
+          this.resetSubscriptionControl(selectEl, applyBtn);
+        }
+        return;
+      }
+
       const labels = {
         monthly:'Mensual',
         totalpass:'TotalPass',
