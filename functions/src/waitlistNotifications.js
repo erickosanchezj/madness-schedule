@@ -16,16 +16,26 @@ const WAITLIST_EXPIRATION_FQFN =
 const NOTIFICATION_WINDOW_MS = 5 * 60 * 1000;
 
 function toMillis(value) {
-  if (value?.toDate) return value.toDate().getTime();
-  if (value instanceof Date) return value.getTime();
+  if (typeof value?.toDate === 'function') return value.toDate().getTime();
+  if (typeof value?.getTime === 'function') return value.getTime();
   return typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN;
+}
+
+function resolveClassStartMillis(classSnap) {
+  const startMs = toMillis(classSnap.get('startAt'));
+  if (Number.isFinite(startMs)) return startMs;
+  const dateStr = typeof classSnap.get('classDate') === 'string' ? classSnap.get('classDate').trim() : '';
+  const timeStr = typeof classSnap.get('time') === 'string' ? classSnap.get('time').trim() : '';
+  if (!dateStr || !timeStr) return NaN;
+  const normalizedTime = /^\d{1,2}:\d{2}$/.test(timeStr) ? `${timeStr.padStart(5, '0')}:00` : timeStr;
+  return Date.parse(`${dateStr}T${normalizedTime}Z`);
 }
 
 function hasOpenUnheldSpot(classSnap) {
   if (!classSnap?.exists) return false;
-  // Never promote waitlist spots for classes that have already started.
-  const startMs = toMillis(classSnap.get('startAt'));
-  if (Number.isFinite(startMs) && startMs <= Date.now()) return false;
+  // Never promote waitlist spots if the class already started or has no valid start time.
+  const startMs = resolveClassStartMillis(classSnap);
+  if (!Number.isFinite(startMs) || startMs <= Date.now()) return false;
   const capacity = Number(classSnap.get('capacity') || 0);
   const enrolled = Number(classSnap.get('enrolledCount') || 0);
   if (!Number.isFinite(capacity) || capacity < 1 || !Number.isFinite(enrolled) || enrolled >= capacity) {
@@ -94,9 +104,7 @@ async function findNextEligibleEntry(classId) {
 
   for (const doc of snap.docs) {
     const userId = doc.get('userId');
-    const userSnap = userId
-      ? await db.collection('users').doc(userId).get()
-      : null;
+    const userSnap = userId ? await db.collection('users').doc(userId).get() : null;
     if (userSnap?.get('blacklisted') === true) {
       // Remove blacklisted users from the queue as we encounter them so they never block it.
       await db.collection('waitlists').doc(doc.id).delete();
@@ -217,10 +225,7 @@ async function processWaitlistNotification(entry) {
   ]);
 
   const queue = getFunctions().taskQueue(WAITLIST_EXPIRATION_FQFN);
-  await queue.enqueue(
-    { classId, waitlistId: id },
-    { scheduleTime: new Date(expirationTime) }
-  );
+  await queue.enqueue({ classId, waitlistId: id }, { scheduleTime: new Date(expirationTime) });
 }
 
 exports.processWaitlistNotification = processWaitlistNotification;
@@ -286,10 +291,7 @@ exports.onWaitlistExpiration = onTaskDispatched(
     if (expires?.toDate && expires.toDate().getTime() > Date.now()) return;
 
     const position = snap.get('position') || 1;
-    await Promise.all([
-      clearClassHoldIfMatches(classId, waitlistId),
-      ref.delete(),
-    ]);
+    await Promise.all([clearClassHoldIfMatches(classId, waitlistId), ref.delete()]);
 
     await rebalanceWaitlistPositions(classId, position);
     await notifyNextIfSpotOpen(classId);
