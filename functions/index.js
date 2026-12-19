@@ -61,25 +61,33 @@ exports.cancelBooking = onCall({ region: "us-central1" }, async (request) => {
         console.warn("cancelBooking: toDate conversion failed", err);
       }
     }
-    const parsed = new Date(value);
-    return Number.isNaN(parsed.getTime()) ? null : parsed;
+    if (typeof value === "string" || typeof value === "number") {
+      const parsed = new Date(value);
+      return Number.isNaN(parsed.getTime()) ? null : parsed;
+    }
+    return null;
+  };
+
+  const parseLegacyStartDate = (doc = {}) => {
+    if (typeof doc.classDate !== "string" || typeof doc.time !== "string") return null;
+    const dateStr = doc.classDate.trim();
+    const timeStr = doc.time.trim();
+    if (!dateStr || !timeStr) return null;
+    const normalizedTime = /^\d{1,2}:\d{2}$/.test(timeStr)
+      ? `${timeStr.padStart(5, "0")}:00`
+      : timeStr;
+    return toDate(`${dateStr}T${normalizedTime}Z`);
   };
 
   const resolveStartDate = (bookingData = {}, classData = {}) => {
-    const bookingStart = toDate(bookingData.startAt);
-    if (bookingStart) return bookingStart;
-
-    const classStart = toDate(classData.startAt);
-    if (classStart) return classStart;
-
-    const dateStr = bookingData.classDate || classData.classDate;
-    const timeStr = bookingData.time || classData.time;
-    if (dateStr && timeStr) {
-      const parsed = toDate(`${dateStr}T${timeStr}:00Z`);
-      if (parsed) return parsed;
-    }
-
-    return null;
+    // Prefer the current class schedule (startAt, then legacy classDate/time) so admin
+    // reschedules govern both the cancellation cutoff and late-strike calculation.
+    return (
+      toDate(classData.startAt) ||
+      parseLegacyStartDate(classData) ||
+      toDate(bookingData.startAt) ||
+      parseLegacyStartDate(bookingData)
+    );
   };
 
   return db.runTransaction(async (tx) => {
@@ -93,9 +101,14 @@ exports.cancelBooking = onCall({ region: "us-central1" }, async (request) => {
     const classData = classSnap.exists ? classSnap.data() || {} : {};
     const startDate = resolveStartDate(bookingData, classData);
     const serverNow = admin.firestore.Timestamp.now().toDate();
-    const lateCancellation = startDate instanceof Date
-      ? startDate.getTime() - serverNow.getTime() <= TWO_HOURS_MS
-      : true;
+    if (!(startDate instanceof Date) || Number.isNaN(startDate.getTime()) || startDate.getTime() <= serverNow.getTime()) {
+      throw new HttpsError(
+        "failed-precondition",
+        "No puedes cancelar una clase que ya comenzó o finalizó."
+      );
+    }
+
+    const lateCancellation = startDate.getTime() - serverNow.getTime() <= TWO_HOURS_MS;
 
     if (classSnap.exists) {
       const enrolled = Number(classData.enrolledCount || 0);

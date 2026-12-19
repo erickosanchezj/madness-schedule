@@ -1,71 +1,17 @@
 // scripts/member-booking.test.cjs
 // Verifies booking and cancellation transactions with in-memory Firestore fakes.
 // Protects waitlist positions and cancellation results when reducing Firestore requests.
-// RELEVANT FILES: functions/src/memberBooking.js, functions/index.js, scripts/async-hot-paths.test.cjs
+// RELEVANT FILES: scripts/member-booking-harness.cjs, functions/src/memberBooking.js, functions/index.js, functions/src/waitlistNotifications.js
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-
-class HttpsError extends Error {
-  constructor(code, message) { super(message); this.code = code; }
-}
+const {
+  HttpsError, load, withIndexMocks, firestoreFixture, statefulHarness,
+} = require('./member-booking-harness.cjs');
 
 const request = { auth: { uid: 'member', token: {} }, data: { classId: 'class' } };
 const now = new Date('2026-12-15T12:00:00Z');
 const startsLater = new Date('2026-12-15T15:00:00Z');
 const startsSoon = new Date('2026-12-15T13:00:00Z');
-
-function load(file, mocks) {
-  const filename = path.resolve(__dirname, '..', file);
-  const module = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
-    Date, module, exports: module.exports,
-    require: name => {
-      assert.ok(name in mocks, `Unexpected dependency: ${name}`);
-      return mocks[name];
-    },
-  }, { filename });
-  return module.exports;
-}
-
-function firestoreFixture(documents, waiters = []) {
-  const reads = [];
-  const writes = [];
-  const ref = (collection, id) => ({ id, path: `${collection}/${id}` });
-  const snap = (doc, data) => ({
-    id: doc.id, ref: doc, exists: Boolean(data), data: () => data, get: key => data?.[key],
-  });
-  const tx = {
-    getAll: async (...refs) => {
-      assert.equal(writes.length, 0);
-      reads.push(refs.map(doc => doc.path));
-      return refs.map(doc => snap(doc, documents[doc.path]));
-    },
-    get: async query => {
-      assert.equal(writes.length, 0, 'queue must be read before transaction writes');
-      reads.push(query);
-      return { docs: waiters.map(id => snap(ref('waitlists', id), documents[`waitlists/${id}`])) };
-    },
-    set: (doc, data, options) => writes.push({ type: 'set', path: doc.path, data, options }),
-    update: (doc, data) => writes.push({ type: 'update', path: doc.path, data }),
-    delete: doc => writes.push({ type: 'delete', path: doc.path }),
-  };
-  const db = {
-    collection: name => ({ doc: id => ref(name, id), where: (...filter) => [name, ...filter] }),
-    runTransaction: handler => handler(tx),
-  };
-  const firestore = Object.assign(() => db, {
-    Timestamp: class { static now() { return { toDate: () => now }; } },
-    FieldValue: { serverTimestamp: () => 'now', increment: n => n, delete: () => 'removed' },
-  });
-  const mocks = {
-    'firebase-admin': { initializeApp() {}, firestore },
-    'firebase-functions/v2/https': { onCall: (_opts, handler) => handler, HttpsError },
-  };
-  return { db, tx, reads, writes, mocks };
-}
 
 test('an ordinary booking batches its reads and skips the class waitlist query', async () => {
   const fixture = firestoreFixture({ 'classes/class': { startAt: startsLater, capacity: 4, enrolledCount: 1 }, 'users/member': { subscriptionType: 'monthly', subscriptionStatus: 'paid' } });
@@ -102,7 +48,7 @@ test('cancellation returns the committed strike result even after a retry with d
     'bookings/class_member': { reminderTaskNames: ['regular'], totalPassTaskNames: ['totalpass'] },
     'users/member': { lateCancellations: 2 },
   };
-  const fixture = firestoreFixture(documents);
+  const fixture = firestoreFixture(documents, [], now);
   let committed = false;
   fixture.db.runTransaction = async handler => {
     const discarded = await handler(fixture.tx);
@@ -113,12 +59,7 @@ test('cancellation returns the committed strike result even after a retry with d
     committed = true;
     return result;
   };
-  const mocks = { ...fixture.mocks, 'firebase-functions/v2/scheduler': { onSchedule: () => {} } };
-  for (const module of ['./lib/pruneTokenInUsers', './src/memberBooking', './src/cancelClass', './src/bookingReminders',
-    './src/totalPassReminders', './src/waitlistNotifications', './src/generateDailyClasses', './src/userUnlockNotifications']) {
-    mocks[module] = {};
-  }
-  const { cancelBooking } = load('functions/index.js', mocks);
+  const { cancelBooking } = load('functions/index.js', withIndexMocks(fixture.mocks));
   const result = await cancelBooking(request);
   assert.equal(committed, true);
   assert.deepEqual({ ...result }, {
@@ -127,6 +68,111 @@ test('cancellation returns the committed strike result even after a retry with d
   assert.deepEqual(fixture.reads, Array.from({ length: 2 }, () => ['classes/class', 'bookings/class_member', 'users/member']));
   assert.deepEqual(fixture.writes[1], { type: 'delete', path: 'bookings/class_member' });
   assert.deepEqual({ ...fixture.writes[2].data }, { lastCancelAt: 'now' });
+});
+
+test('cancelBooking rejects past classes without mutating bookings, classes, or users', async () => {
+  const documents = {
+    'classes/past-class-1': { startAt: new Date('2026-12-08T12:00:00Z'), enrolledCount: 5 },
+    'bookings/past-class-1_member-1': { classId: 'past-class-1', userId: 'member-1' },
+    'users/member-1': { lateCancellations: 1 },
+  };
+  const fixture = firestoreFixture(documents, [], now);
+  const { cancelBooking } = load('functions/index.js', withIndexMocks(fixture.mocks));
+  await assert.rejects(
+    cancelBooking({ auth: { uid: 'member-1', token: {} }, data: { classId: 'past-class-1' } }),
+    err => err instanceof HttpsError
+      && err.code === 'failed-precondition'
+      && err.message === 'No puedes cancelar una clase que ya comenzó o finalizó.'
+  );
+  assert.equal(fixture.writes.length, 0);
+  assert.ok(documents['bookings/past-class-1_member-1']);
+  assert.equal(documents['classes/past-class-1'].enrolledCount, 5);
+  assert.equal(documents['users/member-1'].lateCancellations, 1);
+});
+
+test('cancelBooking rejects classes at the exact start boundary (startAt === serverNow)', async () => {
+  const documents = {
+    'classes/now-class': { startAt: new Date('2026-12-15T12:00:00Z'), enrolledCount: 3 },
+    'bookings/now-class_member': { classId: 'now-class', userId: 'member' },
+    'users/member': { lateCancellations: 0 },
+  };
+  const fixture = firestoreFixture(documents, [], now);
+  const { cancelBooking } = load('functions/index.js', withIndexMocks(fixture.mocks));
+  await assert.rejects(
+    cancelBooking({ auth: { uid: 'member', token: {} }, data: { classId: 'now-class' } }),
+    err => err instanceof HttpsError && err.code === 'failed-precondition'
+  );
+  assert.equal(fixture.writes.length, 0);
+});
+
+test('cancelBooking fails closed when startAt is missing or unparseable on booking and class', async () => {
+  for (const classDoc of [{ enrolledCount: 2 }, { startAt: 'not-a-date', enrolledCount: 2 }]) {
+    const documents = {
+      'classes/bad-class': classDoc,
+      'bookings/bad-class_member': { classId: 'bad-class', userId: 'member', startAt: 'invalid' },
+      'users/member': { lateCancellations: 0 },
+    };
+    const fixture = firestoreFixture(documents, [], now);
+    const { cancelBooking } = load('functions/index.js', withIndexMocks(fixture.mocks));
+    await assert.rejects(
+      cancelBooking({ auth: { uid: 'member', token: {} }, data: { classId: 'bad-class' } }),
+      err => err instanceof HttpsError && err.code === 'failed-precondition'
+    );
+    assert.equal(fixture.writes.length, 0);
+  }
+});
+
+test('cancelBooking uses the rescheduled class time when moved later or earlier', async () => {
+  // Moved later: booking had a past startAt, but class moved >2h ahead -> allowed without strike.
+  const movedLaterDocs = {
+    'classes/later': { startAt: startsLater, enrolledCount: 2 },
+    'bookings/later_member': { classId: 'later', userId: 'member', startAt: new Date('2026-12-15T11:00:00Z') },
+    'users/member': { lateCancellations: 1 },
+  };
+  const laterFixture = firestoreFixture(movedLaterDocs, [], now);
+  const { cancelBooking: cancelLater } = load('functions/index.js', withIndexMocks(laterFixture.mocks));
+  const laterRes = await cancelLater({ auth: { uid: 'member', token: {} }, data: { classId: 'later' } });
+  assert.deepEqual({ ...laterRes }, {
+    success: true, becameBlacklisted: false, recordedLateStrike: false, resultingLateCount: 1,
+  });
+  assert.equal(laterFixture.writes.length, 3);
+
+  // Moved earlier: booking had a future startAt, but class moved to before serverNow -> rejected.
+  const movedEarlierDocs = {
+    'classes/earlier': { startAt: new Date('2026-12-15T11:30:00Z'), enrolledCount: 2 },
+    'bookings/earlier_member': { classId: 'earlier', userId: 'member', startAt: startsLater },
+    'users/member': { lateCancellations: 1 },
+  };
+  const earlierFixture = firestoreFixture(movedEarlierDocs, [], now);
+  const { cancelBooking: cancelEarlier } = load('functions/index.js', withIndexMocks(earlierFixture.mocks));
+  await assert.rejects(
+    cancelEarlier({ auth: { uid: 'member', token: {} }, data: { classId: 'earlier' } }),
+    err => err instanceof HttpsError && err.code === 'failed-precondition'
+  );
+  assert.equal(earlierFixture.writes.length, 0);
+
+  // Moved earlier into the 2h window: strike uses current class legacy schedule over booking startAt.
+  const legacyStrikeDocs = {
+    'classes/legacy': { classDate: '2026-12-15', time: '13:00', enrolledCount: 2 },
+    'bookings/legacy_member': { classId: 'legacy', userId: 'member', startAt: startsLater },
+    'users/member': { lateCancellations: 1 },
+  };
+  const legacyFixture = firestoreFixture(legacyStrikeDocs, [], now);
+  const { cancelBooking: cancelLegacy } = load('functions/index.js', withIndexMocks(legacyFixture.mocks));
+  const legacyRes = await cancelLegacy({ auth: { uid: 'member', token: {} }, data: { classId: 'legacy' } });
+  assert.equal(legacyRes.recordedLateStrike, true);
+  assert.equal(legacyRes.resultingLateCount, 2);
+
+  // Fallback to booking schedule when current class schedule is unavailable.
+  const fallbackDocs = {
+    'bookings/missing_member': { classId: 'missing', userId: 'member', startAt: startsLater },
+    'users/member': { lateCancellations: 0 },
+  };
+  const fallbackFixture = firestoreFixture(fallbackDocs, [], now);
+  const { cancelBooking: cancelFallback } = load('functions/index.js', withIndexMocks(fallbackFixture.mocks));
+  const fallbackRes = await cancelFallback({ auth: { uid: 'member', token: {} }, data: { classId: 'missing' } });
+  assert.equal(fallbackRes.success, true);
+  assert.equal(fallbackRes.recordedLateStrike, false);
 });
 
 test('createBooking rejects a hold owner when the class is already at capacity', async () => {
@@ -142,92 +188,6 @@ test('createBooking rejects a hold owner when the class is already at capacity',
   await assert.rejects(createBooking(request), /La clase está llena/);
   assert.equal(fixture.writes.length, 0);
 });
-
-function statefulHarness(initialDocs) {
-  const docs = Object.fromEntries(Object.entries(initialDocs).map(([k, v]) => [k, { ...v }]));
-  const sent = [], tasks = [], DELETE = Symbol('delete');
-  const applyFields = (target, data) => {
-    for (const [k, v] of Object.entries(data || {})) {
-      if (v === DELETE) delete target[k];
-      else if (v && typeof v === 'object' && '__inc' in v) target[k] = Number(target[k] || 0) + v.__inc;
-      else target[k] = v;
-    }
-  };
-  const makeRef = (col, id) => {
-    const docPath = `${col}/${id}`;
-    return {
-      id, path: docPath,
-      get: async () => makeSnap(col, id),
-      set: async (data, opts) => { if (!opts?.merge || !docs[docPath]) docs[docPath] = {}; applyFields(docs[docPath], data); },
-      update: async data => applyFields(docs[docPath], data),
-      delete: async () => { delete docs[docPath]; },
-    };
-  };
-  const makeSnap = (col, id) => {
-    const data = docs[`${col}/${id}`];
-    return { id, ref: makeRef(col, id), exists: Boolean(data), data: () => (data ? { ...data } : undefined), get: k => data?.[k] };
-  };
-  const makeQuery = (col, filters = [], orderField = null, max = null) => ({
-    where: (f, op, val) => makeQuery(col, [...filters, [f, op, val]], orderField, max),
-    orderBy: f => makeQuery(col, filters, f, max),
-    limit: n => makeQuery(col, filters, orderField, n),
-    get: async () => {
-      let entries = Object.entries(docs)
-        .filter(([p]) => p.startsWith(`${col}/`)).map(([p, d]) => ({ id: p.slice(col.length + 1), data: d }))
-        .filter(({ data }) => filters.every(([f, op, val]) => (op === '==' ? data[f] === val : op === '>' ? data[f] > val : false)));
-      if (orderField) entries.sort((a, b) => (a.data[orderField] ?? 0) - (b.data[orderField] ?? 0));
-      const snaps = (max != null ? entries.slice(0, max) : entries).map(e => makeSnap(col, e.id));
-      return { empty: snaps.length === 0, docs: snaps, forEach: cb => snaps.forEach(cb) };
-    },
-  });
-  const db = {
-    collection: col => ({
-      doc: id => makeRef(col, id),
-      add: async data => { const id = `auto_${Object.keys(docs).length}`; docs[`${col}/${id}`] = { ...data }; return makeRef(col, id); },
-      where: (f, op, val) => makeQuery(col, [[f, op, val]]),
-    }),
-    batch: () => { const ops = []; return { update: (ref, data) => ops.push(() => ref.update(data)), commit: async () => { for (const op of ops) await op(); } }; },
-    runTransaction: async handler => {
-      const ops = [];
-      const tx = {
-        getAll: (...refs) => Promise.all(refs.map(r => r.get())), get: q => q.get(),
-        set: (r, d, o) => ops.push(() => r.set(d, o)), update: (r, d) => ops.push(() => r.update(d)), delete: r => ops.push(() => r.delete()),
-      };
-      const result = await handler(tx);
-      for (const op of ops) await op();
-      return result;
-    },
-  };
-  const Timestamp = class {
-    constructor(ms) { this._ms = ms; }
-    toDate() { return new Date(this._ms); }
-    static now() { return new Timestamp(Date.now()); }
-    static fromMillis(ms) { return new Timestamp(ms); }
-  };
-  const baseMocks = {
-    'firebase-admin': { initializeApp() {}, firestore: Object.assign(() => db, {
-      Timestamp, FieldValue: { serverTimestamp: () => 'now', increment: n => ({ __inc: n }), delete: () => DELETE },
-    }) },
-    'firebase-admin/functions': { getFunctions: () => ({ taskQueue: () => ({ enqueue: async data => tasks.push(data), delete: async () => {} }) }) },
-    'firebase-functions/v2/https': { onCall: (_o, h) => h, HttpsError },
-    'firebase-functions/v2/firestore': { onDocumentDeleted: (_o, h) => h },
-    'firebase-functions/v2/tasks': { onTaskDispatched: (_o, h) => h },
-    'firebase-functions/v2/scheduler': { onSchedule: () => {} },
-    '../lib/pruneTokenInUsers': { pruneMultipleTokensInUsers: async () => {} },
-    '../lib/sendMulticast': { sendMulticast: async msg => { sent.push(msg); return { responses: msg.tokens.map(() => ({ success: true })), successCount: msg.tokens.length, failureCount: 0 }; } },
-  };
-  const indexMocks = { ...baseMocks };
-  for (const m of ['./lib/pruneTokenInUsers', './src/memberBooking', './src/cancelClass', './src/bookingReminders',
-    './src/totalPassReminders', './src/waitlistNotifications', './src/generateDailyClasses', './src/userUnlockNotifications']) {
-    indexMocks[m] = {};
-  }
-  return {
-    docs, sent, tasks,
-    ...load('functions/src/memberBooking.js', baseMocks),
-    ...load('functions/src/waitlistNotifications.js', baseMocks),
-    cancelBooking: load('functions/index.js', indexMocks).cancelBooking,
-  };
-}
 
 test('cancelBooking -> onBookingDelete -> createBooking -> onWaitlistExpiration stops on a full 4-seat class', async () => {
   const futureStart = new Date(Date.now() + 4 * 60 * 60 * 1000);
@@ -258,10 +218,11 @@ test('cancelBooking -> onBookingDelete -> createBooking -> onWaitlistExpiration 
 });
 
 test('leaveWaitlist followed by onWaitlistExpiration still cascades on a 3/4 class', async () => {
+  const futureStart = new Date(Date.now() + 4 * 60 * 60 * 1000);
   const futureHold = new Date(Date.now() + 5 * 60 * 1000);
   const h = statefulHarness({
     'classes/c1': {
-      name: 'TRX', capacity: 4, enrolledCount: 3,
+      name: 'TRX', startAt: futureStart, capacity: 4, enrolledCount: 3,
       waitlistHoldUserId: 'w1', waitlistHoldWaitlistId: 'c1_w1', waitlistHoldExpiresAt: futureHold,
     },
     'users/w1': { fcmTokens: { t1: true } }, 'users/w2': { fcmTokens: { t2: true } },
@@ -280,10 +241,11 @@ test('leaveWaitlist followed by onWaitlistExpiration still cascades on a 3/4 cla
 });
 
 test('processWaitlistNotification skips a class with an active unexpired hold', async () => {
+  const futureStart = new Date(Date.now() + 4 * 60 * 60 * 1000);
   const futureHold = new Date(Date.now() + 5 * 60 * 1000);
   const h = statefulHarness({
     'classes/c1': {
-      name: 'TRX', capacity: 4, enrolledCount: 3,
+      name: 'TRX', startAt: futureStart, capacity: 4, enrolledCount: 3,
       waitlistHoldUserId: 'w1', waitlistHoldWaitlistId: 'c1_w1', waitlistHoldExpiresAt: futureHold,
     },
     'users/w2': { fcmTokens: {} },
@@ -295,4 +257,34 @@ test('processWaitlistNotification skips a class with an active unexpired hold', 
   assert.ok(h.docs['waitlists/c1_w2']);
   assert.equal(h.docs['classes/c1'].waitlistHoldUserId, 'w1');
   assert.equal(h.docs['classes/c1'].waitlistHoldWaitlistId, 'c1_w1');
+});
+
+test('waitlist promotion skips started, past legacy, and unscheduled classes', async () => {
+  const pastIso = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const cases = [
+    { name: 'TRX', startAt: new Date(Date.now() - 60 * 1000), capacity: 4, enrolledCount: 3 },
+    { name: 'TRX', classDate: pastIso.slice(0, 10), time: pastIso.slice(11, 16), capacity: 4, enrolledCount: 3 },
+    { name: 'TRX', capacity: 4, enrolledCount: 3 },
+  ];
+  for (const classDoc of cases) {
+    const h = statefulHarness({
+      'classes/past': classDoc,
+      'users/w1': { fcmTokens: { t1: true } },
+      'waitlists/past_w1': { classId: 'past', userId: 'w1', position: 1 },
+    });
+    await h.onBookingDelete({ data: { data: () => ({ classId: 'past', userId: 'u1' }) } });
+    assert.equal(h.sent.length, 0);
+    assert.equal(h.tasks.length, 0);
+    assert.equal(h.docs['classes/past'].waitlistHoldUserId, undefined);
+    assert.equal(h.docs['waitlists/past_w1'].notifiedAt, undefined);
+  }
+  const futureIso = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const futureLegacy = statefulHarness({
+    'classes/future': { name: 'TRX', classDate: futureIso.slice(0, 10), time: futureIso.slice(11, 16), capacity: 4, enrolledCount: 3 },
+    'users/w1': { fcmTokens: { t1: true } },
+    'waitlists/future_w1': { classId: 'future', userId: 'w1', position: 1 },
+  });
+  await futureLegacy.onBookingDelete({ data: { data: () => ({ classId: 'future', userId: 'u1' }) } });
+  assert.equal(futureLegacy.sent.length, 1);
+  assert.equal(futureLegacy.docs['classes/future'].waitlistHoldUserId, 'w1');
 });

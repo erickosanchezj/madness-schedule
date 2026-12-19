@@ -223,9 +223,10 @@ test('unlock notification overlaps token cleanup and logging with correct failed
 test('waitlist expiration is queued only after both hold writes complete', async () => {
   const holds = [deferred(), deferred()], written = [], queued = [];
   const user = { fcmTokens: { good: true } };
+  const futureStart = new Date(Date.now() + 60 * 60 * 1000);
   const db = { collection: name => ({
     doc: id => ({
-      get: async () => ({ exists: true, get: key => (name === 'users' ? user : { name: 'Yoga', capacity: 4, enrolledCount: 3 })[key] }),
+      get: async () => ({ exists: true, get: key => (name === 'users' ? user : { name: 'Yoga', startAt: futureStart, capacity: 4, enrolledCount: 3 })[key] }),
       set: data => { written.push({ name, id, data }); return holds[written.length - 1].promise; },
     }),
     add: async () => {},
