@@ -1,0 +1,142 @@
+// scripts/firestore-rules.emulator.cjs
+// Tests /users/{userId} Firestore security rules against the real Firebase Emulator.
+// Verifies member self-update allowlist, type checks, field deletion blocks, and admin access.
+// RELEVANT FILES: firestore.rules, package.json, scripts/admin-booking-auth.test.cjs
+const { test, before, after, beforeEach } = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const {
+  initializeTestEnvironment,
+  assertSucceeds,
+  assertFails,
+} = require('@firebase/rules-unit-testing');
+const { doc, setDoc, updateDoc, deleteField, Timestamp } = require('firebase/firestore');
+
+const PROJECT_ID = 'madness-rules-test';
+const MEMBER_UID = 'member-1';
+const ADMIN_UID = 'admin-1';
+
+let testEnv;
+
+function parseHostPort(hostPort) {
+  const [host, portStr] = (hostPort || '127.0.0.1:8080').split(':');
+  return { host, port: Number(portStr) };
+}
+
+before(async () => {
+  const { host, port } = parseHostPort(process.env.FIRESTORE_EMULATOR_HOST);
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      host,
+      port,
+      rules: fs.readFileSync(path.resolve(__dirname, '../firestore.rules'), 'utf8'),
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) await testEnv.cleanup();
+});
+
+beforeEach(async () => {
+  await testEnv.clearFirestore();
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'users', MEMBER_UID), {
+      email: 'ana@example.com',
+      displayName: 'Ana',
+      photoURL: '',
+      createdAt: Timestamp.fromDate(new Date('2026-01-01T00:00:00Z')),
+      subscriptionType: 'monthly',
+      subscriptionStatus: 'unpaid',
+      blacklisted: true,
+      lateCancellations: 3,
+      blacklistedAt: Timestamp.fromDate(new Date('2026-06-01T00:00:00Z')),
+      lastCancelAt: Timestamp.fromDate(new Date('2026-06-01T00:00:00Z')),
+      fcmTokens: { 'tok-old': { platform: 'iOS' } },
+    });
+  });
+});
+
+function memberDb() {
+  return testEnv.authenticatedContext(MEMBER_UID).firestore();
+}
+
+function adminDb() {
+  return testEnv.authenticatedContext(ADMIN_UID, { admin: true }).firestore();
+}
+
+test('member cannot add admin: true or totalPassVerified: true', async () => {
+  const ref = doc(memberDb(), 'users', MEMBER_UID);
+  await assertFails(setDoc(ref, { admin: true }, { merge: true }));
+  await assertFails(setDoc(ref, { totalPassVerified: true }, { merge: true }));
+});
+
+test('member cannot delete blacklisted, lateCancellations, blacklistedAt, or subscriptionStatus', async () => {
+  const ref = doc(memberDb(), 'users', MEMBER_UID);
+  await assertFails(updateDoc(ref, { blacklisted: deleteField() }));
+  await assertFails(updateDoc(ref, { lateCancellations: deleteField() }));
+  await assertFails(updateDoc(ref, { blacklistedAt: deleteField() }));
+  await assertFails(updateDoc(ref, { subscriptionStatus: deleteField() }));
+});
+
+test('member cannot delete required profile fields email or createdAt or overwrite whole doc', async () => {
+  const ref = doc(memberDb(), 'users', MEMBER_UID);
+  await assertFails(updateDoc(ref, { email: deleteField() }));
+  await assertFails(updateDoc(ref, { createdAt: deleteField() }));
+  await assertFails(setDoc(ref, { displayName: 'Wiped' }));
+});
+
+test('member cannot modify lastCancelAt, subscriptionType, photoURL, or lastActivity', async () => {
+  const ref = doc(memberDb(), 'users', MEMBER_UID);
+  await assertFails(setDoc(ref, { lastCancelAt: Timestamp.now() }, { merge: true }));
+  await assertFails(setDoc(ref, { subscriptionType: 'dropin' }, { merge: true }));
+  await assertFails(setDoc(ref, { photoURL: 'https://evil.test/x.png' }, { merge: true }));
+  await assertFails(setDoc(ref, { lastActivity: Timestamp.now() }, { merge: true }));
+});
+
+test('member cannot write invalid types to allowed fields', async () => {
+  const ref = doc(memberDb(), 'users', MEMBER_UID);
+  await assertFails(setDoc(ref, { displayName: 12345 }, { merge: true }));
+  await assertFails(setDoc(ref, { totalPass: 'true' }, { merge: true }));
+  await assertFails(setDoc(ref, { fcmTokens: ['tok-1'] }, { merge: true }));
+  await assertFails(setDoc(ref, { fcmUpdatedAt: '2026-12-18' }, { merge: true }));
+});
+
+test('member can update displayName, totalPass, fcmTokens, and fcmUpdatedAt', async () => {
+  const ref = doc(memberDb(), 'users', MEMBER_UID);
+  await assertSucceeds(setDoc(ref, { displayName: 'Ana María' }, { merge: true }));
+  await assertSucceeds(setDoc(ref, { totalPass: true }, { merge: true }));
+  await assertSucceeds(setDoc(ref, {
+    fcmTokens: { 'tok-new': { platform: 'Web' }, 'tok-old': deleteField() },
+    fcmUpdatedAt: new Date(),
+  }, { merge: true }));
+  // Removing the last token leaves fcmTokens as an empty map and must still succeed.
+  await assertSucceeds(setDoc(ref, {
+    fcmTokens: { 'tok-new': deleteField() },
+    fcmUpdatedAt: new Date(),
+  }, { merge: true }));
+});
+
+test('member can still create initial profile matching scripts/member/auth.js', async () => {
+  const newUid = 'new-member-2';
+  const ref = doc(testEnv.authenticatedContext(newUid).firestore(), 'users', newUid);
+  await assertSucceeds(setDoc(ref, {
+    email: 'new@example.com',
+    displayName: '',
+    photoURL: '',
+    subscriptionType: 'monthly',
+    createdAt: Timestamp.now(),
+  }));
+});
+
+test('admin with Auth custom claim retains full update permissions', async () => {
+  const ref = doc(adminDb(), 'users', MEMBER_UID);
+  await assertSucceeds(updateDoc(ref, {
+    blacklisted: false,
+    lateCancellations: 0,
+    totalPassVerified: true,
+    subscriptionStatus: 'paid',
+  }));
+});

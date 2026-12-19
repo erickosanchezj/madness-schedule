@@ -72,6 +72,7 @@ function makeFakeFirestore(users, { failOnCommit = false } = {}) {
   };
 
   const admin = {
+    auth: () => ({ getUsers: async (ids) => ({ users: ids.map(({ uid }) => ({ uid, customClaims: userMap.get(uid)?.admin === true ? { admin: true } : {} })) }) }),
     firestore: Object.assign(() => db, {
       FieldPath: FakeFieldPath,
       FieldValue: { delete: () => DELETE, serverTimestamp: () => 'now' },
@@ -191,12 +192,14 @@ test('all five notification triggers prune with 0 extra users reads and target o
   ];
   const fake = makeFakeFirestore(admins);
   const pruneLib = loadModule('functions/lib/pruneTokenInUsers.js', { 'firebase-admin': fake.admin });
+  const verifiedAdminsLib = loadModule('functions/lib/verifiedAdmins.js', { 'firebase-admin': fake.admin });
   const bookingMod = loadModule('functions/src/bookingReminders.js', {
     'firebase-functions/v2/firestore': { onDocumentCreated: (_o, h) => h },
     'firebase-functions/v2/tasks': { onTaskDispatched: (_o, h) => h },
     'firebase-admin': fake.admin,
     'firebase-admin/functions': { getFunctions: () => ({ taskQueue: () => ({ enqueue: async () => ({}) }) }) },
     '../lib/pruneTokenInUsers': pruneLib,
+    '../lib/verifiedAdmins': verifiedAdminsLib,
     '../lib/sendMulticast': { sendMulticast: async ({ tokens }) => badRes(tokens) },
   });
   await bookingMod.onBookingCreate({
@@ -211,7 +214,7 @@ test('all five notification triggers prune with 0 extra users reads and target o
   // 2) sendBookingReminder, 3) sendTotalPassReminder, 4) onUserUnlockNotification, 5) processWaitlistNotification
   const member = { id: 'u1', displayName: 'Ana', fcmTokens: { 'bad-u1': { ua: 'x' }, 'ok-u1': true } };
   for (const [label, file, exportName, extraMocks, invoke] of [
-    ['sendBookingReminder', 'functions/src/bookingReminders.js', 'sendBookingReminder', {},
+    ['sendBookingReminder', 'functions/src/bookingReminders.js', 'sendBookingReminder', { '../lib/verifiedAdmins': {} },
       fn => fn({ data: { classId: 'c1', userId: 'u1', interval: 15 } })],
     ['sendTotalPassReminder', 'functions/src/totalPassReminders.js', 'sendTotalPassReminder', {},
       fn => fn({ data: { classId: 'c1', userId: 'u1', delayMinutes: 5 } })],

@@ -1,13 +1,14 @@
 // functions/src/bookingReminders.js
 // Schedules class reminder push notifications.
 // Ensures reminders track booking lifecycle events.
-// RELEVANT FILES: functions/index.js, functions/src/totalPassReminders.js
+// RELEVANT FILES: functions/index.js, functions/lib/verifiedAdmins.js, functions/src/totalPassReminders.js
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { onTaskDispatched } = require('firebase-functions/v2/tasks');
 const admin = require('firebase-admin');
 const { getFunctions } = require('firebase-admin/functions');
 const { pruneMultipleTokensInUsers } = require('../lib/pruneTokenInUsers');
 const { sendMulticast } = require('../lib/sendMulticast');
+const { filterVerifiedAdminDocs } = require('../lib/verifiedAdmins');
 const db = admin.firestore();
 const REMINDER_INTERVALS = [60, 30, 15];
 const MX_TIME_ZONE = 'America/Mexico_City';
@@ -83,9 +84,10 @@ async function sendAdminBookingNotification(booking, classData, bookingId) {
     return;
   }
   const adminSnap = await db.collection('users').where('admin', '==', true).get();
+  const verifiedAdminDocs = await filterVerifiedAdminDocs(adminSnap.docs);
   const tokens = [];
   const adminTokenSummary = [];
-  adminSnap.forEach((doc) => {
+  verifiedAdminDocs.forEach((doc) => {
     const tokenList = Object.keys(doc.get('fcmTokens') || {});
     adminTokenSummary.push({ adminId: doc.id, tokenCount: tokenList.length });
     tokens.push(...tokenList);
@@ -149,7 +151,7 @@ async function sendAdminBookingNotification(booking, classData, bookingId) {
   };
 
   await Promise.all([
-    pruneMultipleTokensInUsers(invalidTokens, { userSnaps: adminSnap.docs }),
+    pruneMultipleTokensInUsers(invalidTokens, { userSnaps: verifiedAdminDocs }),
     db.collection('notifications').add(notificationRecord),
   ]);
 }
@@ -171,23 +173,17 @@ exports.onBookingCreate = onDocumentCreated(
     }
 
     const classSnap = await db.collection('classes').doc(classId).get();
-
     const start = classSnap.get('startAt');
-
     if (start) {
       const startDate = start.toDate();
-
       const existingBookingSnap = await event.data.ref.get();
       if (!existingBookingSnap.exists) {
         console.log('Booking document already removed before scheduling reminders.');
         return;
       }
-
       const functionsAdmin = getFunctions();
-
       try {
         const queue = functionsAdmin.taskQueue(REMINDER_FUNCTION_FQFN);
-
         const now = new Date();
 
         const tasks = await Promise.all(
