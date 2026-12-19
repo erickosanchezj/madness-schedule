@@ -152,6 +152,7 @@ Object.assign(AdminPanel, {
       } else {
         document.getElementById('login-screen').classList.remove('hidden');
         document.getElementById('admin-panel').classList.add('hidden');
+        void this.ensureRecaptchaInitialized();
         this.stopFeedbackReel();
         this.stopReels();
         this.stopBanner();
@@ -187,6 +188,24 @@ Object.assign(AdminPanel, {
   },
 
   // ---- AUTH ----
+  // Loads Firebase's supported initializeRecaptchaConfig(auth) API so Audit and Enforce modes send assessments.
+  ensureRecaptchaInitialized(loadModularAuth) {
+    if (!this.auth) return Promise.resolve();
+    if (this._recaptchaInitPromise) return this._recaptchaInitPromise;
+    const loadSdk = typeof loadModularAuth === 'function'
+      ? loadModularAuth
+      : (url) => import(url);
+    this._recaptchaInitPromise = Promise.resolve()
+      .then(() => loadSdk('https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js'))
+      .then((mod) => (typeof mod?.initializeRecaptchaConfig === 'function'
+        ? mod.initializeRecaptchaConfig(this.auth)
+        : undefined))
+      .catch((err) => {
+        this._recaptchaInitPromise = null;
+        console.warn('reCAPTCHA Enterprise init skipped:', err?.code || err?.message || err);
+      });
+    return this._recaptchaInitPromise;
+  },
   formatAuthError(err) {
     const code = err && err.code;
     if (
@@ -205,7 +224,7 @@ Object.assign(AdminPanel, {
     }
     return 'Error: ' + ((err && err.message) || 'No se pudo iniciar sesión.');
   },
-  login() {
+  async login() {
     const email = document.getElementById('email-input').value.trim();
     const pass  = document.getElementById('password-input').value;
     const errEl = document.getElementById('error-message');
@@ -217,11 +236,16 @@ Object.assign(AdminPanel, {
       return;
     }
 
+    // Ensure reCAPTCHA Enterprise config is initialized before signing in (required for Audit mode assessments).
+    await this.ensureRecaptchaInitialized();
+
     // Bot protection is enforced server-side by Firebase Identity Platform (reCAPTCHA Enterprise).
-    this.auth.signInWithEmailAndPassword(email, pass).catch(err => {
+    try {
+      await this.auth.signInWithEmailAndPassword(email, pass);
+    } catch (err) {
       errEl.textContent = this.formatAuthError(err);
       errEl.classList.remove('hidden');
-    });
+    }
   },
   logout(){
     this.stopCurrentTimeTicker();

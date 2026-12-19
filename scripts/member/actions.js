@@ -25,14 +25,22 @@ function formatMemberAuthError(err) {
 }
 
 const app = {
-  handleAuth: (isLogin)=>{
+  handleAuth: async (isLogin)=>{
     const email = document.getElementById('email-input').value.trim();
     const pass  = document.getElementById('password-input').value;
     if (!email || !pass){ alert('Por favor, ingresa correo y contraseña.'); return; }
     loadingSpinner.classList.remove('hidden');
+    // Ensure reCAPTCHA Enterprise config is initialized before auth (required for Audit mode assessments).
+    if (typeof ensureAuthRecaptchaReady === 'function') {
+      await ensureAuthRecaptchaReady();
+    }
     // Bot protection is enforced server-side by Firebase Identity Platform (reCAPTCHA Enterprise).
-    const p = isLogin ? auth.signInWithEmailAndPassword(email,pass) : auth.createUserWithEmailAndPassword(email,pass);
-    p.catch(err=>{ alert(formatMemberAuthError(err)); loadingSpinner.classList.add('hidden'); });
+    try {
+      await (isLogin ? auth.signInWithEmailAndPassword(email,pass) : auth.createUserWithEmailAndPassword(email,pass));
+    } catch (err) {
+      alert(formatMemberAuthError(err));
+      loadingSpinner.classList.add('hidden');
+    }
   },
   logout: ()=> auth.signOut(),
   editUserName: async (event)=>{

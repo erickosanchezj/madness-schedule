@@ -140,5 +140,8 @@ function renderAuthScreen(isLogin=true){
   const authButton = document.getElementById('auth-button');
   authButton.onclick = () => app.handleAuth(isLogin);
   document.getElementById('auth-toggle').onclick = (e)=>{ e.preventDefault(); renderAuthScreen(!isLogin); };
+  if (typeof ensureAuthRecaptchaReady === 'function') {
+    void ensureAuthRecaptchaReady();
+  }
   lucide.createIcons({ root: authContainer });
 }
