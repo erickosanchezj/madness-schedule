@@ -91,12 +91,12 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // -------- App shell cache (cache-first for versioned images, stale-while-revalidate for other assets, network-first for navigations) --------
-const SHELL_CACHE = "madness-shell-v8";
+const SHELL_CACHE = "madness-shell-v9";
 const PRECACHE_URLS = [
   "/index.html",
   "/manifest.json",
-  "/styles/member-bundle.min.css?v=20261218-cover",
-  "/scripts/dist/member-core.min.js?v=20261218-cover",
+  "/styles/member-bundle.min.css?v=20261218-token-cap",
+  "/scripts/dist/member-core.min.js?v=20261218-token-cap",
   "/images/icon-192x192.png",
   "/images/backgrounds/madness-texture-mobile.webp?v=20261218-img",
   "/images/madness-cross-training-logo.webp?v=20261218-img",

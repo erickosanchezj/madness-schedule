@@ -161,6 +161,11 @@ test('member fcmTokens updates enforce a 10-entry cap while allowing legacy over
   await assertFails(updateDoc(ref, { fcmTokens: makeTokens(11), fcmUpdatedAt: Timestamp.now() }));
   // Adding an 11th token via merge fails.
   await assertFails(setDoc(ref, { fcmTokens: { 'tok-overflow': { platform: 'Web' } }, fcmUpdatedAt: Timestamp.now() }, { merge: true }));
+  // Registering a new device at the 10-token cap while atomically evicting the oldest succeeds.
+  await assertSucceeds(setDoc(ref, {
+    fcmTokens: { 'tok-0': deleteField(), 'tok-new-device': { platform: 'Web' } },
+    fcmUpdatedAt: Timestamp.now(),
+  }, { merge: true }));
 
   // Seed a legacy account that already has 12 tokens above the cap.
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
@@ -174,7 +179,21 @@ test('member fcmTokens updates enforce a 10-entry cap while allowing legacy over
   await assertFails(setDoc(ref, {
     fcmTokens: { 'legacy-0': deleteField(), 'legacy-rotated': { platform: 'Web' } },
   }, { merge: true }));
-  // Deleting a token from a legacy over-cap map shrinks the map (12 -> 11) and must succeed.
+  // Rotating a token on a legacy over-cap account while atomically pruning down to 10 succeeds.
+  await assertSucceeds(setDoc(ref, {
+    fcmTokens: {
+      'legacy-5': deleteField(),
+      'legacy-0': deleteField(),
+      'legacy-1': deleteField(),
+      'legacy-rotated': { platform: 'Web' },
+    },
+    fcmUpdatedAt: Timestamp.now(),
+  }, { merge: true }));
+
+  // Re-seed 12 legacy tokens and confirm single-token deletion (12 -> 11) still succeeds.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'users', MEMBER_UID), { fcmTokens: makeTokens(12, 'legacy') });
+  });
   await assertSucceeds(setDoc(ref, {
     fcmTokens: { 'legacy-0': deleteField() },
     fcmUpdatedAt: Timestamp.now(),

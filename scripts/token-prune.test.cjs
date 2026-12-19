@@ -383,3 +383,28 @@ test('all notification triggers cap per-user tokens at 10 and bound notification
     assert.equal(logged[0].tokensUsed.length, 10, `${label} must log 10 tokensUsed`);
   }
 });
+
+test('extractUserTokens prioritizes the most recent registrations for legacy accounts over the 10-token cap', () => {
+  const { extractUserTokens } = require('../functions/lib/fcmTokens');
+  const legacyOverCap = {
+    'old-bool': true,
+    'old-no-ts': { platform: 'iOS' },
+    'ts-100': { registeredAt: new Date(100) },
+    'ts-900': { registeredAt: { toMillis: () => 900 } },
+    'ts-200': { registeredAt: '1970-01-01T00:00:00.200Z' },
+    'ts-1200': { registeredAt: { _seconds: 1, _nanoseconds: 200_000_000 } },
+    'ts-300': { registeredAt: new Date(300) },
+    'ts-1100': { registeredAt: new Date(1100) },
+    'ts-400': { registeredAt: new Date(400) },
+    'ts-1000': { registeredAt: { toDate: () => new Date(1000) } },
+    'ts-500': { registeredAt: new Date(500) },
+    'ts-800': { registeredAt: new Date(800) },
+    'ts-600': { registeredAt: new Date(600) },
+    'ts-700': { registeredAt: new Date(700) },
+  };
+  const selected = extractUserTokens(legacyOverCap);
+  assert.deepEqual(selected, [
+    'ts-1200', 'ts-1100', 'ts-1000', 'ts-900', 'ts-800',
+    'ts-700', 'ts-600', 'ts-500', 'ts-400', 'ts-300',
+  ]);
+});

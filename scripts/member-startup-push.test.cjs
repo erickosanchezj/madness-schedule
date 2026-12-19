@@ -251,3 +251,108 @@ test('user snapshot listener skips scheduleRender on metadata-only updates and r
   userSnapshotCb({ data: () => ({ ...baseDoc, totalPass: true, subscriptionStatus: 'unpaid', lateCancellations: 2, blacklisted: true }) });
   assert.equal(renders, 4);
 });
+
+test('FCM registration atomically keeps current device and most recent others at the 10-token cap and on over-cap rotation', async () => {
+  const DELETE = '__DELETE__';
+  const makeHarness = (initialTokens, initialStoreEntries = []) => {
+    let serverTokens = { ...initialTokens };
+    const txRuns = [];
+    const store = new Map(initialStoreEntries);
+    let currentToken = 'tok-new-device';
+    const localStorage = {
+      getItem: k => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: k => store.delete(k),
+    };
+    const applyMerge = (patch) => {
+      const next = { ...serverTokens };
+      for (const [k, v] of Object.entries(patch.fcmTokens || {})) {
+        if (v === DELETE) delete next[k];
+        else next[k] = v;
+      }
+      serverTokens = next;
+    };
+    const db = {
+      collection: () => ({ doc: uid => ({ id: uid }) }),
+      runTransaction: async (fn) => {
+        const txWrites = [];
+        const tx = {
+          get: async () => ({ exists: true, data: () => ({ fcmTokens: { ...serverTokens } }) }),
+          set: (ref, data, opts) => {
+            txWrites.push({ uid: ref.id, data: JSON.parse(JSON.stringify(data)), opts });
+            applyMerge(data);
+          },
+        };
+        await fn(tx);
+        txRuns.push(txWrites);
+      },
+    };
+    const pushCtx = {
+      console, localStorage, Notification: { permission: 'granted', requestPermission: async () => 'granted' },
+      window: { _msgSW: {}, screen: { width: 390, height: 844 } },
+      navigator: { userAgent: 'test', platform: 'test', language: 'es-MX' },
+      firebase: { messaging: { isSupported: () => true }, firestore: { FieldValue: { delete: () => DELETE } } },
+      messaging: { getToken: async () => currentToken, onMessage() {} },
+      db, showToast() {}, auth: { currentUser: { uid: 'u1' } },
+    };
+    vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../scripts/member/push.js'), 'utf8'), pushCtx);
+    return {
+      pushCtx,
+      store,
+      txRuns,
+      getServerTokens: () => serverTokens,
+      setCurrentToken: t => { currentToken = t; },
+    };
+  };
+
+  // 1. Registering a new device when account is already at the 10-token cap.
+  const atCapTokens = {
+    'tok-legacy-notime': true,
+    'tok-ts-500': { registeredAt: new Date(500) },
+    'tok-ts-200': { registeredAt: { toMillis: () => 200 } },
+    'tok-ts-900': { registeredAt: new Date(900) },
+    'tok-ts-400': { registeredAt: { seconds: 0, nanoseconds: 400_000_000 } },
+    'tok-ts-800': { registeredAt: new Date(800) },
+    'tok-ts-100': { registeredAt: new Date(100) },
+    'tok-ts-700': { registeredAt: new Date(700) },
+    'tok-ts-300': { registeredAt: new Date(300) },
+    'tok-ts-600': { registeredAt: new Date(600) },
+  };
+  const hCap = makeHarness(atCapTokens);
+  hCap.setCurrentToken('tok-new-device');
+  await hCap.pushCtx.ensureFreshFcmToken('u1', atCapTokens);
+
+  assert.equal(hCap.txRuns.length, 1, 'must use one atomic transaction');
+  assert.equal(hCap.txRuns[0].length, 1, 'must commit a single atomic write');
+  assert.equal(hCap.txRuns[0][0].opts?.merge, true);
+  assert.equal(hCap.txRuns[0][0].data.fcmTokens['tok-legacy-notime'], DELETE);
+  assert.equal(Object.keys(hCap.getServerTokens()).length, 10);
+  assert.ok(hCap.getServerTokens()['tok-new-device']);
+  assert.equal(hCap.getServerTokens()['tok-legacy-notime'], undefined);
+  for (const kept of ['tok-ts-900', 'tok-ts-800', 'tok-ts-700', 'tok-ts-600', 'tok-ts-500', 'tok-ts-400', 'tok-ts-300', 'tok-ts-200', 'tok-ts-100']) {
+    assert.ok(hCap.getServerTokens()[kept], `expected recent token ${kept} to be kept`);
+  }
+  assert.equal(hCap.store.get('fcm:lastToken'), 'tok-new-device');
+
+  // 2. Rotating a token on a legacy over-cap account (12 tokens -> 10 tokens in one atomic update).
+  const overCapTokens = Object.fromEntries(
+    Array.from({ length: 12 }, (_, i) => [`legacy-${i}`, { registeredAt: new Date((i + 1) * 1000) }])
+  );
+  const hOver = makeHarness(overCapTokens, [['fcm:lastToken', 'legacy-5'], ['fcm:lastTokenUid', 'u1']]);
+  hOver.setCurrentToken('tok-rotated');
+  await hOver.pushCtx.ensureFreshFcmToken('u1', overCapTokens);
+
+  assert.equal(hOver.txRuns.length, 1, 'must use one atomic transaction');
+  assert.equal(hOver.txRuns[0].length, 1, 'must commit a single atomic write');
+  const writePatch = hOver.txRuns[0][0].data.fcmTokens;
+  assert.equal(writePatch['legacy-5'], DELETE, 'previous device token must be deleted');
+  assert.equal(writePatch['legacy-0'], DELETE, 'oldest legacy token must be evicted');
+  assert.equal(writePatch['legacy-1'], DELETE, 'second oldest legacy token must be evicted');
+  assert.ok(writePatch['tok-rotated'], 'rotated token must be saved');
+  assert.equal(Object.keys(hOver.getServerTokens()).length, 10);
+  assert.deepEqual(
+    Object.keys(hOver.getServerTokens()).sort(),
+    ['legacy-10', 'legacy-11', 'legacy-2', 'legacy-3', 'legacy-4', 'legacy-6', 'legacy-7', 'legacy-8', 'legacy-9', 'tok-rotated']
+  );
+  assert.equal(hOver.store.get('fcm:lastToken'), 'tok-rotated');
+});
