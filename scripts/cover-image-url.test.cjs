@@ -188,26 +188,60 @@ test('admin createClass and saveClass reject non-https or quoted image URLs and 
   assert.equal(writes.length, 1);
   assert.equal(writes[0].data.image, 'https://example.com/boxeo.webp');
 
-  // 3. saveClass rejects invalid URL and replaces legacy invalid cls.image when input is cleared.
+  // 3. saveClass preserves unchanged legacy covers during unrelated edits (rename + enrollment).
   AdminPanel.state.classes = [
-    { id: 'cls-1', name: 'Boxeo', localDate: '2026-12-20', localTime: '10:00', duration: 60, capacity: 15, image: 'http://legacy.invalid/x.png' },
+    { id: 'cls-1', name: 'Boxeo', localDate: '2026-12-20', localTime: '10:00', duration: 60, capacity: 15, enrolledCount: 2, image: 'http://legacy.invalid/x.png' },
+    { id: 'cls-2', name: 'Funcional', localDate: '2026-12-20', localTime: '11:00', duration: 60, capacity: 15, enrolledCount: 0, image: '' },
   ];
   getEl('class-id').value = 'cls-1';
-  getEl('class-image').value = 'http://insecure.example/x.png';
+  getEl('class-name').value = 'Boxeo Nocturno';
+  getEl('class-enrolled').value = '5';
+  getEl('class-image').value = 'http://legacy.invalid/x.png';
   await AdminPanel.saveClass();
-  assert.equal(writes.length, 1);
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].data.name, 'Boxeo Nocturno');
+  assert.equal(writes[1].data.enrolledCount, 5);
+  assert.equal('image' in writes[1].data, false, 'unchanged legacy cover must be preserved without rewriting image');
+
+  // 4. saveClass still rejects invalid replacement URLs on a class with a legacy cover.
+  getEl('class-image').value = 'http://insecure.example/new.png';
+  await AdminPanel.saveClass();
+  assert.equal(writes.length, 2);
   assert.equal(toasts[toasts.length - 1]?.variant, 'error');
+
+  getEl('class-image').value = PROBE_IMAGE;
+  await AdminPanel.saveClass();
+  assert.equal(writes.length, 2);
+  assert.equal(toasts[toasts.length - 1]?.variant, 'error');
+
+  // 5. saveClass accepts valid https:// replacement URL and preserves existing cover when input is blank.
+  getEl('class-image').value = 'https://example.com/boxeo-new.webp';
+  await AdminPanel.saveClass();
+  assert.equal(writes.length, 3);
+  assert.equal(writes[2].data.image, 'https://example.com/boxeo-new.webp');
 
   getEl('class-image').value = '';
   await AdminPanel.saveClass();
-  assert.equal(writes.length, 2);
-  assert.match(writes[1].data.image, /^https:\/\/placehold\.co\//);
+  assert.equal(writes.length, 4);
+  assert.equal('image' in writes[3].data, false, 'clearing image input must preserve existing cover');
+
+  // 6. saveClass fills placeholder when both existing cover and input are empty.
+  getEl('class-id').value = 'cls-2';
+  getEl('class-name').value = 'Funcional Plus';
+  getEl('class-image').value = '';
+  await AdminPanel.saveClass();
+  assert.equal(writes.length, 5);
+  assert.match(writes[4].data.image, /^https:\/\/placehold\.co\//);
 });
 
-test('firestore.rules enforces validClassImage on /classes/{classId} create and update', () => {
+test('firestore.rules enforces validClassImage on create and when image changes on update', () => {
   const rules = read('firestore.rules');
   assert.match(rules, /function validClassImage\(d\)/);
+  assert.match(rules, /function classImageUnchanged\(\)/);
   assert.match(rules, /d\.image\.size\(\)\s*<=\s*500/);
   assert.match(rules, /d\.image == '' \|\| d\.image\.matches\('https:\/\/\[\^/);
-  assert.match(rules, /match \/classes\/\{classId\}\s*\{[\s\S]*?allow create, update:\s*if isAdmin\(\) && validClassImage\(request\.resource\.data\);[\s\S]*?allow delete:\s*if isAdmin\(\);/);
+  assert.match(
+    rules,
+    /match \/classes\/\{classId\}\s*\{[\s\S]*?allow create:\s*if isAdmin\(\) && validClassImage\(request\.resource\.data\);[\s\S]*?allow update:\s*if isAdmin\(\) && \(classImageUnchanged\(\) \|\| validClassImage\(request\.resource\.data\)\);[\s\S]*?allow delete:\s*if isAdmin\(\);/
+  );
 });
