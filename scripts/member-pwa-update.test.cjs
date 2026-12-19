@@ -151,7 +151,7 @@ function bootMemberAndLoadReservations(scriptBodies, loadLazyScript) {
       }),
       head: {
         appendChild(el) {
-          if (!loadLazyScript || !el?.src?.includes('member-history.min.js')) return;
+          if (!loadLazyScript || !(el?.src?.includes('member-history.min.js') || el?.src?.includes('member-class-details.min.js'))) return;
           pendingLoads.push(loadLazyScript(el.src).then((code) => { vm.runInContext(code, vmCtx); el.onload?.(); }));
         },
       },
@@ -193,6 +193,12 @@ function bootMemberAndLoadReservations(scriptBodies, loadLazyScript) {
       flushRaf();
       return getEl('main-content').innerHTML;
     },
+    async openClassDetails(classId) {
+      vm.runInContext(`state.currentScreen = 'classDetails'; state.selectedClassId = ${JSON.stringify(classId)}; requestScreenChunk('classDetails');`, vmCtx);
+      while (pendingLoads.length) await Promise.all(pendingLoads.splice(0));
+      flushRaf();
+      return getEl('main-content').innerHTML;
+    },
   };
 }
 
@@ -214,25 +220,26 @@ test('index.html local assets match service-worker.js 12-URL PRECACHE_URLS verba
   }
 });
 
-test('PWA cached on main updates via fresh bundle URLs, renders Historial thumbnails, prunes old cache, and works offline', async () => {
+test('PWA cached on main updates via fresh bundle URLs, renders Historial and class details, prunes old cache, and works offline', async () => {
   const swSource = read('service-worker.js');
   const cacheNameMatch = swSource.match(/const SHELL_CACHE = "([^"]+)";/);
   assert.ok(cacheNameMatch, 'SHELL_CACHE must exist in service-worker.js');
   const currentCache = cacheNameMatch[1];
-  const mainSwSource = swSource.replace(currentCache, 'madness-shell-v5');
+  const mainSwSource = swSource.replace(currentCache, 'madness-shell-v6');
   const makeResp = (body) => ({ ok: true, type: 'basic', body, clone() { return this; } });
 
-  // Seed madness-shell-v5 with current main's stale bundled URLs (which lack coverHelper.thumbForClass*).
+  // Seed madness-shell-v6 with current main's stale bundled URLs (which lack escapeHtmlAttr).
   const staleBundle = 'throw new Error("stale main bundle executed");';
   const cacheStore = new Map([[
-    'madness-shell-v5',
+    'madness-shell-v6',
     new Map([
       ['/', makeResp('<html>stale main index</html>')],
       ['/index.html', makeResp('<html>stale main index</html>')],
       ['/manifest.json', makeResp('{}')],
-      ['/styles/member-bundle.min.css?v=20261218-bundle', makeResp('/* stale main css */')],
-      ['/scripts/dist/member-core.min.js?v=20261218-bundle', makeResp(staleBundle)],
-      ['/scripts/dist/member-history.min.js?v=20261218-bundle', makeResp(staleBundle)],
+      ['/styles/member-bundle.min.css?v=20261218-img', makeResp('/* stale main css */')],
+      ['/scripts/dist/member-core.min.js?v=20261218-img', makeResp(staleBundle)],
+      ['/scripts/dist/member-history.min.js?v=20261218-img', makeResp(staleBundle)],
+      ['/scripts/dist/member-class-details.min.js?v=20261218-img', makeResp(staleBundle)],
       ['/images/icon-192x192.png', makeResp('icon')],
     ]),
   ]]);
@@ -243,7 +250,7 @@ test('PWA cached on main updates via fresh bundle URLs, renders Historial thumbn
     return makeResp(read(rel));
   };
 
-  // 1. Online update while main's SW (madness-shell-v5) is still controlling the page.
+  // 1. Online update while main's SW (madness-shell-v6) is still controlling the page.
   const oldSw = loadServiceWorker(mainSwSource, cacheStore, readFromDisk);
   const navRes = await oldSw.dispatchFetch('/', 'navigate');
   const shellUrls = extractLocalShellUrls(navRes.body);
@@ -274,12 +281,17 @@ test('PWA cached on main updates via fresh bundle URLs, renders Historial thumbn
   const historyHtml = await session.openHistory();
   assert.match(historyHtml, /images\/thumbs\/yoga\.webp\?v=20261218-img/);
   assert.match(historyHtml, /images\/thumbs\/functional\.webp\?v=20261218-img/);
+  const detailsHtml = await session.openClassDetails('cls-1');
+  assert.match(detailsHtml, /class-detail-screen/);
+  assert.match(detailsHtml, /CrossFit/);
+  assert.match(detailsHtml, /Coach Leo/);
+  assert.match(detailsHtml, /data-class-id="cls-1"/);
 
-  // 2. New PR service worker installs currentCache (12 URLs) and prunes madness-shell-v5.
+  // 2. New PR service worker installs currentCache (12 URLs) and prunes madness-shell-v6.
   const newSw = loadServiceWorker(swSource, cacheStore, readFromDisk);
   await newSw.runLifecycle('install');
   await newSw.runLifecycle('activate');
-  assert.equal(cacheStore.has('madness-shell-v5'), false, 'activate must prune madness-shell-v5');
+  assert.equal(cacheStore.has('madness-shell-v6'), false, 'activate must prune madness-shell-v6');
   assert.equal(cacheStore.has(currentCache), true, `install must populate ${currentCache}`);
   assert.equal(cacheStore.get(currentCache).size, 12, `${currentCache} must precache 5 core shell URLs + 7 member images`);
 
