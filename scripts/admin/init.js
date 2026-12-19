@@ -152,6 +152,7 @@ Object.assign(AdminPanel, {
       } else {
         document.getElementById('login-screen').classList.remove('hidden');
         document.getElementById('admin-panel').classList.add('hidden');
+        void this.ensureRecaptchaInitialized();
         this.stopFeedbackReel();
         this.stopReels();
         this.stopBanner();
@@ -187,29 +188,64 @@ Object.assign(AdminPanel, {
   },
 
   // ---- AUTH ----
-  login() {
-      // 1. Get the Turnstile token from the widget
-      const turnstileToken = turnstile.getResponse();
-
-      const email = document.getElementById('email-input').value.trim();
-      const pass  = document.getElementById('password-input').value;
-      const errEl = document.getElementById('error-message');
-      errEl.classList.add('hidden');
-
-      // 2. Check if the token exists
-      if (!turnstileToken) {
-          errEl.textContent = 'Completa la verificación de seguridad.';
-          errEl.classList.remove('hidden');
-          return; // Stop the login attempt if no token
-      }
-
-      // 3. If token exists, proceed with Firebase auth
-      this.auth.signInWithEmailAndPassword(email, pass).catch(err => {
-          errEl.textContent = 'Error: ' + err.message;
-          errEl.classList.remove('hidden');
-          // Reset the widget if login fails so the user can try again
-          turnstile.reset();
+  // Loads Firebase's supported initializeRecaptchaConfig(auth) API so Audit and Enforce modes send assessments.
+  ensureRecaptchaInitialized(loadModularAuth) {
+    if (!this.auth) return Promise.resolve();
+    if (this._recaptchaInitPromise) return this._recaptchaInitPromise;
+    const loadSdk = typeof loadModularAuth === 'function'
+      ? loadModularAuth
+      : (url) => import(url);
+    this._recaptchaInitPromise = Promise.resolve()
+      .then(() => loadSdk('https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js'))
+      .then((mod) => (typeof mod?.initializeRecaptchaConfig === 'function'
+        ? mod.initializeRecaptchaConfig(this.auth)
+        : undefined))
+      .catch((err) => {
+        this._recaptchaInitPromise = null;
+        console.warn('reCAPTCHA Enterprise init skipped:', err?.code || err?.message || err);
       });
+    return this._recaptchaInitPromise;
+  },
+  formatAuthError(err) {
+    const code = err && err.code;
+    if (
+      code === 'auth/captcha-check-failed' ||
+      code === 'auth/missing-recaptcha-token' ||
+      code === 'auth/invalid-recaptcha-token' ||
+      code === 'auth/invalid-recaptcha-action' ||
+      code === 'auth/invalid-recaptcha-client-type' ||
+      code === 'auth/invalid-recaptcha-version' ||
+      code === 'auth/recaptcha-not-enabled'
+    ) {
+      return 'No se pudo completar la verificación de seguridad. Recarga la página e intenta de nuevo.';
+    }
+    if (code === 'auth/too-many-requests') {
+      return 'Demasiados intentos. Espera unos minutos antes de volver a intentarlo.';
+    }
+    return 'Error: ' + ((err && err.message) || 'No se pudo iniciar sesión.');
+  },
+  async login() {
+    const email = document.getElementById('email-input').value.trim();
+    const pass  = document.getElementById('password-input').value;
+    const errEl = document.getElementById('error-message');
+    errEl.classList.add('hidden');
+
+    if (!email || !pass) {
+      errEl.textContent = 'Ingresa correo y contraseña.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+
+    // Ensure reCAPTCHA Enterprise config is initialized before signing in (required for Audit mode assessments).
+    await this.ensureRecaptchaInitialized();
+
+    // Bot protection is enforced server-side by Firebase Identity Platform (reCAPTCHA Enterprise).
+    try {
+      await this.auth.signInWithEmailAndPassword(email, pass);
+    } catch (err) {
+      errEl.textContent = this.formatAuthError(err);
+      errEl.classList.remove('hidden');
+    }
   },
   logout(){
     this.stopCurrentTimeTicker();
