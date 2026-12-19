@@ -15,23 +15,25 @@ const WAITLIST_EXPIRATION_FQFN =
   'projects/madnessscheds/locations/us-central1/functions/onWaitlistExpiration';
 const NOTIFICATION_WINDOW_MS = 5 * 60 * 1000;
 
+function toMillis(value) {
+  if (value?.toDate) return value.toDate().getTime();
+  if (value instanceof Date) return value.getTime();
+  return typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN;
+}
+
 function hasOpenUnheldSpot(classSnap) {
   if (!classSnap?.exists) return false;
+  // Never promote waitlist spots for classes that have already started.
+  const startMs = toMillis(classSnap.get('startAt'));
+  if (Number.isFinite(startMs) && startMs <= Date.now()) return false;
   const capacity = Number(classSnap.get('capacity') || 0);
   const enrolled = Number(classSnap.get('enrolledCount') || 0);
   if (!Number.isFinite(capacity) || capacity < 1 || !Number.isFinite(enrolled) || enrolled >= capacity) {
     return false;
   }
-  const holdExpires = classSnap.get('waitlistHoldExpiresAt');
-  const holdExpiresMs = holdExpires?.toDate
-    ? holdExpires.toDate().getTime()
-    : holdExpires instanceof Date
-      ? holdExpires.getTime()
-      : Number(holdExpires || 0);
+  const holdExpiresMs = toMillis(classSnap.get('waitlistHoldExpiresAt'));
   const holdActive = Boolean(
-    classSnap.get('waitlistHoldUserId') &&
-    classSnap.get('waitlistHoldWaitlistId') &&
-    holdExpiresMs > Date.now()
+    classSnap.get('waitlistHoldUserId') && classSnap.get('waitlistHoldWaitlistId') && holdExpiresMs > Date.now()
   );
   return !holdActive;
 }

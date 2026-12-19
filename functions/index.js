@@ -93,9 +93,14 @@ exports.cancelBooking = onCall({ region: "us-central1" }, async (request) => {
     const classData = classSnap.exists ? classSnap.data() || {} : {};
     const startDate = resolveStartDate(bookingData, classData);
     const serverNow = admin.firestore.Timestamp.now().toDate();
-    const lateCancellation = startDate instanceof Date
-      ? startDate.getTime() - serverNow.getTime() <= TWO_HOURS_MS
-      : true;
+    if (!(startDate instanceof Date) || Number.isNaN(startDate.getTime()) || startDate.getTime() <= serverNow.getTime()) {
+      throw new HttpsError(
+        "failed-precondition",
+        "No puedes cancelar una clase que ya comenzó o finalizó."
+      );
+    }
+
+    const lateCancellation = startDate.getTime() - serverNow.getTime() <= TWO_HOURS_MS;
 
     if (classSnap.exists) {
       const enrolled = Number(classData.enrolledCount || 0);
