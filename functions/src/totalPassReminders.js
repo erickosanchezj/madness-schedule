@@ -8,6 +8,7 @@ const admin = require('firebase-admin');
 const { getFunctions } = require('firebase-admin/functions');
 const { pruneMultipleTokensInUsers } = require('../lib/pruneTokenInUsers');
 const { sendMulticast } = require('../lib/sendMulticast');
+const { extractUserTokens, capNotificationLogArray } = require('../lib/fcmTokens');
 
 const db = admin.firestore();
 
@@ -165,7 +166,7 @@ exports.sendTotalPassReminder = onTaskDispatched(
 
     const classData = classSnap.data() || {};
     const userData = userSnap.data() || {};
-    const tokens = Object.keys(userData.fcmTokens || {});
+    const tokens = extractUserTokens(userData.fcmTokens);
     if (tokens.length === 0) return;
 
     const className = classData.title || classData.name || '';
@@ -217,10 +218,11 @@ exports.sendTotalPassReminder = onTaskDispatched(
       // Stored so the admin list does not read the user again.
       userName: userData.displayName || userData.email || '',
       sentAt: admin.firestore.FieldValue.serverTimestamp(),
-      tokensUsed: [...tokens],
+      totalTokens: tokens.length,
+      tokensUsed: capNotificationLogArray(tokens),
       successCount: responseAggregate.successCount,
       failureCount: responseAggregate.failureCount,
-      failedTokens,
+      failedTokens: capNotificationLogArray(failedTokens),
     };
     if (className) {
       notificationRecord.className = className;

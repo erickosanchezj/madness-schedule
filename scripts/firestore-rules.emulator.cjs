@@ -150,6 +150,37 @@ test('member can update displayName, totalPass, fcmTokens, and fcmUpdatedAt', as
   }, { merge: true }));
 });
 
+test('member fcmTokens updates enforce a 10-entry cap while allowing legacy over-cap maps to shrink', async () => {
+  const ref = doc(memberDb(), 'users', MEMBER_UID);
+  const makeTokens = (count, prefix = 'tok') =>
+    Object.fromEntries(Array.from({ length: count }, (_, i) => [`${prefix}-${i}`, { platform: 'Web' }]));
+
+  // Writes up to 10 total entries succeed (replaces initial tok-old via updateDoc).
+  await assertSucceeds(updateDoc(ref, { fcmTokens: makeTokens(10), fcmUpdatedAt: Timestamp.now() }));
+  // Writing 11 entries fails.
+  await assertFails(updateDoc(ref, { fcmTokens: makeTokens(11), fcmUpdatedAt: Timestamp.now() }));
+  // Adding an 11th token via merge fails.
+  await assertFails(setDoc(ref, { fcmTokens: { 'tok-overflow': { platform: 'Web' } }, fcmUpdatedAt: Timestamp.now() }, { merge: true }));
+
+  // Seed a legacy account that already has 12 tokens above the cap.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'users', MEMBER_UID), { fcmTokens: makeTokens(12, 'legacy') });
+  });
+
+  // Unrelated profile updates still succeed without touching fcmTokens.
+  await assertSucceeds(setDoc(ref, { displayName: 'Ana Legacy' }, { merge: true }));
+  // Adding another token or rotating without shrinking (12 -> 12) fails.
+  await assertFails(setDoc(ref, { fcmTokens: { 'legacy-extra': { platform: 'Web' } } }, { merge: true }));
+  await assertFails(setDoc(ref, {
+    fcmTokens: { 'legacy-0': deleteField(), 'legacy-rotated': { platform: 'Web' } },
+  }, { merge: true }));
+  // Deleting a token from a legacy over-cap map shrinks the map (12 -> 11) and must succeed.
+  await assertSucceeds(setDoc(ref, {
+    fcmTokens: { 'legacy-0': deleteField() },
+    fcmUpdatedAt: Timestamp.now(),
+  }, { merge: true }));
+});
+
 test('member can still create initial profile matching scripts/member/auth.js', async () => {
   const newUid = 'new-member-2';
   const ref = doc(testEnv.authenticatedContext(newUid).firestore(), 'users', newUid);

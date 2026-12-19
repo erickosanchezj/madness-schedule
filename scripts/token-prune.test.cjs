@@ -200,6 +200,7 @@ test('all five notification triggers prune with 0 extra users reads and target o
     'firebase-admin/functions': { getFunctions: () => ({ taskQueue: () => ({ enqueue: async () => ({}) }) }) },
     '../lib/pruneTokenInUsers': pruneLib,
     '../lib/verifiedAdmins': verifiedAdminsLib,
+    '../lib/fcmTokens': require('../functions/lib/fcmTokens'),
     '../lib/sendMulticast': { sendMulticast: async ({ tokens }) => badRes(tokens) },
   });
   await bookingMod.onBookingCreate({
@@ -237,6 +238,7 @@ test('all five notification triggers prune with 0 extra users reads and target o
       'firebase-admin': f.admin,
       'firebase-admin/functions': { getFunctions: () => ({ taskQueue: () => ({ enqueue: async () => ({}) }) }) },
       '../lib/pruneTokenInUsers': pLib,
+      '../lib/fcmTokens': require('../functions/lib/fcmTokens'),
       '../lib/sendMulticast': { sendMulticast: async ({ tokens }) => badRes(tokens) },
       ...extraMocks,
     });
@@ -294,4 +296,90 @@ test('sendDirectNotification uses 1 doc read with userId, indexed fallback witho
   // Admin panel client passes userId: uid in sendDirectNotification payload.
   const cardSrc = fs.readFileSync(path.resolve(__dirname, '../scripts/admin/user-cards.js'), 'utf8');
   assert.match(cardSrc, /send\(\{\s*token,\s*title,\s*body,\s*userId:\s*uid\s*\}\)/);
+});
+
+test('all notification triggers cap per-user tokens at 10 and bound notification log arrays at 50', async () => {
+  const fcmTokensLib = require('../functions/lib/fcmTokens');
+  const bloatedTokens = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`tok-${i}`, { platform: 'web' }]));
+
+  // Multi-admin booking notification: 6 admins x 60 tokens -> 60 dispatched (10/admin), logs capped at 50.
+  const admins = Array.from({ length: 6 }, (_, idx) => ({
+    id: `admin-${idx}`,
+    admin: true,
+    fcmTokens: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`a${idx}-t${i}`, { platform: 'web' }])),
+  }));
+  const fake = makeFakeFirestore(admins);
+  const notifs = [];
+  const origCol = fake.db.collection;
+  fake.db.collection = name => name === 'notifications'
+    ? { add: async rec => notifs.push(rec) }
+    : origCol(name);
+  const sentCounts = [];
+  const bookingMod = loadModule('functions/src/bookingReminders.js', {
+    'firebase-functions/v2/firestore': { onDocumentCreated: (_o, h) => h },
+    'firebase-functions/v2/tasks': { onTaskDispatched: (_o, h) => h },
+    'firebase-admin': fake.admin,
+    'firebase-admin/functions': { getFunctions: () => ({ taskQueue: () => ({ enqueue: async () => ({}) }) }) },
+    '../lib/pruneTokenInUsers': { pruneMultipleTokensInUsers: async () => ({ prunedDocs: 0 }) },
+    '../lib/verifiedAdmins': loadModule('functions/lib/verifiedAdmins.js', { 'firebase-admin': fake.admin }),
+    '../lib/fcmTokens': fcmTokensLib,
+    '../lib/sendMulticast': { sendMulticast: async ({ tokens }) => {
+      sentCounts.push(tokens.length);
+      return {
+        responses: tokens.map(() => ({ success: false, error: { code: 'messaging/internal-error' } })),
+        successCount: 0,
+        failureCount: tokens.length,
+      };
+    } },
+  });
+  await bookingMod.onBookingCreate({
+    params: { bookingId: 'b-cap' },
+    data: { data: () => ({ classId: 'c1', userId: 'member-1' }), ref: { get: async () => ({ exists: true }), set: async () => {} } },
+  });
+  assert.deepEqual(sentCounts, [60]);
+  assert.equal(notifs[0].totalTokens, 60);
+  assert.equal(notifs[0].tokensUsed.length, 50);
+  assert.equal(notifs[0].failedTokens.length, 50);
+
+  // Per-member senders: 60 tokens on one member -> 10 dispatched and logged.
+  const member = { id: 'u-cap', displayName: 'Ana', fcmTokens: bloatedTokens };
+  for (const [label, file, exportName, extraMocks, invoke] of [
+    ['sendBookingReminder', 'functions/src/bookingReminders.js', 'sendBookingReminder', { '../lib/verifiedAdmins': {} },
+      fn => fn({ data: { classId: 'c1', userId: 'u-cap', interval: 15 } })],
+    ['sendTotalPassReminder', 'functions/src/totalPassReminders.js', 'sendTotalPassReminder', {},
+      fn => fn({ data: { classId: 'c1', userId: 'u-cap', delayMinutes: 5 } })],
+    ['onUserUnlockNotification', 'functions/src/userUnlockNotifications.js', 'onUserUnlockNotification', {},
+      fn => fn({ params: { userId: 'u-cap' }, data: { before: { data: () => ({ blacklisted: true }) }, after: { data: () => ({ ...member, blacklisted: false }) } } })],
+    ['processWaitlistNotification', 'functions/src/waitlistNotifications.js', 'processWaitlistNotification', {},
+      fn => fn({ id: 'w1', classId: 'c1', userId: 'u-cap' })],
+  ]) {
+    const f = makeFakeFirestore([member]);
+    const logged = [];
+    const dispatched = [];
+    const baseCol = f.db.collection;
+    const futureStart = new Date(Date.now() + 60 * 60 * 1000);
+    const classDoc = { name: 'TRX', startAt: futureStart, capacity: 4, enrolledCount: 3 };
+    f.db.collection = name => name === 'notifications'
+      ? { add: async rec => logged.push(rec) }
+      : (name === 'bookings' || name === 'classes'
+        ? { doc: id => ({ id, get: async () => ({ exists: true, data: () => classDoc, get: k => classDoc[k] }), set: async () => {} }) }
+        : baseCol(name));
+    const mod = loadModule(file, {
+      'firebase-functions/v2/firestore': { onDocumentCreated: (_o, h) => h, onDocumentUpdated: (_o, h) => h, onDocumentDeleted: (_o, h) => h },
+      'firebase-functions/v2/tasks': { onTaskDispatched: (_o, h) => h },
+      'firebase-admin': f.admin,
+      'firebase-admin/functions': { getFunctions: () => ({ taskQueue: () => ({ enqueue: async () => ({}) }) }) },
+      '../lib/pruneTokenInUsers': { pruneMultipleTokensInUsers: async () => ({ prunedDocs: 0 }) },
+      '../lib/fcmTokens': fcmTokensLib,
+      '../lib/sendMulticast': { sendMulticast: async ({ tokens }) => {
+        dispatched.push(tokens.length);
+        return { responses: tokens.map(() => ({ success: true })), successCount: tokens.length, failureCount: 0 };
+      } },
+      ...extraMocks,
+    });
+    await invoke(mod[exportName]);
+    assert.deepEqual(dispatched, [10], `${label} must cap dispatched tokens at 10`);
+    assert.equal(logged[0].totalTokens, 10, `${label} must log totalTokens=10`);
+    assert.equal(logged[0].tokensUsed.length, 10, `${label} must log 10 tokensUsed`);
+  }
 });

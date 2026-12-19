@@ -5,6 +5,7 @@
 const admin = require('firebase-admin');
 const { HttpsError } = require('firebase-functions/v2/https');
 const { sendMulticast } = require('../lib/sendMulticast');
+const { extractUserTokens } = require('../lib/fcmTokens');
 const { pruneMultipleTokensInUsers } = require('../lib/pruneTokenInUsers');
 
 const MAX_REASON_LENGTH = 140;
@@ -65,7 +66,7 @@ async function cancelClass(request) {
   const unreachable = []; // members with push turned off: staff should contact them another way
   userSnaps.forEach(snap => {
     const data = snap.data() || {};
-    const userTokens = Object.keys(data.fcmTokens || {});
+    const userTokens = extractUserTokens(data.fcmTokens);
     if (userTokens.length) tokens.push(...userTokens);
     else unreachable.push(data.displayName || data.email || snap.id);
   });
