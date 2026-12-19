@@ -63,7 +63,7 @@ Object.assign(AdminPanel, {
       }
       const btn = 'bg-zinc-700 hover:bg-zinc-600 text-white font-semibold py-1 px-3 rounded-md text-sm';
       list.innerHTML = reels.map((reel, i) => {
-        const id = DOMPurify.sanitize(reel.id);
+        const id = this.escapeHtmlAttr(reel.id);
         const rawName = `${reel.title || ''} ${reel.highlight || ''}`.replace(/\s+/g, ' ').trim() || 'Sin título';
         const name = DOMPurify.sanitize(rawName);
         const labelName = this.escapeAttr(rawName);

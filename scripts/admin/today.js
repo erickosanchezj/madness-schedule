@@ -45,7 +45,7 @@ Object.assign(AdminPanel, {
           </div>
           <div class="text-sm mt-2">${this.classRosterHTML(cls)}</div>
           ${status}
-          <button type="button" data-today-class="${DOMPurify.sanitize(cls.id)}"
+          <button type="button" data-today-class="${this.escapeHtmlAttr(cls.id)}"
                   class="w-full mt-3 ${canTakeAttendance ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-zinc-600 hover:bg-zinc-700'} text-white font-bold py-2 px-4 rounded-md text-sm">
             ${canTakeAttendance ? 'Tomar asistencia' : `Ver clase · asistencia desde ${DOMPurify.sanitize(opensAt)}`}
           </button>

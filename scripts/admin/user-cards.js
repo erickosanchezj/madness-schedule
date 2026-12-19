@@ -14,8 +14,8 @@ Object.assign(AdminPanel, {
     const strikesRaw = Number(userData.lateCancellations);
     const strikesCount = Number.isFinite(strikesRaw) ? Math.max(0, strikesRaw) : 0;
     const safeStrikes = DOMPurify.sanitize(String(strikesCount));
-    const safeUid = DOMPurify.sanitize(userDoc.id);
-    const safeEmailAttr = safeEmail.replace(/"/g, '&quot;');
+    const safeUidAttr = this.escapeHtmlAttr(userDoc.id);
+    const safeEmailAttr = this.escapeHtmlAttr(userData.email || '');
     const strikesBtnLabel = strikesCount >= 3 ? 'Ya tiene 3 strikes' : '3 strikes';
     const strikesBtnDisabled = strikesCount >= 3 ? ' disabled' : '';
     const strikesBtnClass = strikesCount >= 3
@@ -27,11 +27,11 @@ Object.assign(AdminPanel, {
         <p class="text-sm text-zinc-400">${safeEmail}</p>
         <p class="text-xs text-amber-300 mt-1">Strikes: ${safeStrikes} / 3${userData.blacklisted ? ' · En lista negra' : ''}</p>
         <div class="mt-3 flex flex-wrap gap-2">
-          <button data-action="set-three-strikes" data-user-id="${safeUid}"${strikesBtnDisabled}
+          <button data-action="set-three-strikes" data-user-id="${safeUidAttr}"${strikesBtnDisabled}
                   class="${strikesBtnClass} font-semibold py-2 px-3 rounded-md text-sm">
             ${strikesBtnLabel}
           </button>
-          ${userData.blacklisted ? `<button data-action="whitelist-user" data-user-id="${safeUid}"
+          ${userData.blacklisted ? `<button data-action="whitelist-user" data-user-id="${safeUidAttr}"
                   class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2 px-3 rounded-md text-sm">
             Rehabilitar
           </button>` : ''}
@@ -45,8 +45,8 @@ Object.assign(AdminPanel, {
       return head + `<p class="text-sm text-zinc-400 mt-3">Sin dispositivos registrados.</p></div>`;
     }
     const bodies = tokenEntries.map(([token, rawMeta],i)=>{
-      const safeToken = DOMPurify.sanitize(token);
-      const displayToken = DOMPurify.sanitize(safeToken.substring(0,30));
+      const safeTokenAttr = this.escapeHtmlAttr(token);
+      const displayToken = DOMPurify.sanitize(String(token).substring(0,30));
       const meta = rawMeta && typeof rawMeta === 'object' ? rawMeta : null;
 
       let registeredAtStr = '';
@@ -99,11 +99,11 @@ Object.assign(AdminPanel, {
           <input type="text" id="noti-title-${indexBase}_${i}" aria-label="Título de la notificación" class="w-full bg-zinc-700 text-white p-2 rounded-md text-sm" placeholder="Título de la notificación">
           <textarea id="noti-body-${indexBase}_${i}" aria-label="Cuerpo de la notificación" class="w-full bg-zinc-700 text-white p-2 rounded-md text-sm h-16" placeholder="Cuerpo del mensaje"></textarea>
           <div class="flex gap-2">
-            <button data-token="${safeToken}" data-index="${indexBase}_${i}" data-uid="${safeUid}"
+            <button data-token="${safeTokenAttr}" data-index="${indexBase}_${i}" data-uid="${safeUidAttr}"
                     class="send-noti-btn flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 rounded-md text-sm">
               Enviar a este dispositivo
             </button>
-            <button data-token="${safeToken}" data-uid="${safeUid}"
+            <button data-token="${safeTokenAttr}" data-uid="${safeUidAttr}"
                     class="prune-token-btn px-3 bg-zinc-700 hover:bg-zinc-600 text-white font-semibold rounded-md text-sm">
               Prune
             </button>

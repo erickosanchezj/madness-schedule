@@ -92,7 +92,7 @@ function historyTokenHTML(todays){
       <section class="history-token" aria-labelledby="token-title">
         <h2 id="token-title" class="agenda-eyebrow">TotalPass</h2>
         <p>Terminaste <b>${name} de las ${timeFmt.format(last.start)}</b>. Envía tu token para que tu visita cuente.</p>
-        <button type="button" data-action="send-totalpass-daily" data-class-id="${DOMPurify.sanitize(last.booking.classId || '')}" class="w-full btn-primary">Enviar token del día</button>
+        <button type="button" data-action="send-totalpass-daily" data-class-id="${escapeHtmlAttr(last.booking.classId || '')}" class="w-full btn-primary">Enviar token del día</button>
       </section>`;
 }
 
@@ -112,8 +112,9 @@ function historySummaryHTML(finished){
     const top = statuses.includes('att') ? 'att' : statuses.includes('abs') ? 'abs' : statuses.length ? 'none' : '';
     const date = new Date(`${ymd}T12:00:00Z`);
     const letter = date.toLocaleDateString('es-MX', { timeZone: 'UTC', weekday: 'narrow' });
-    const label = `${DOMPurify.sanitize(shortDate(date))}: ${day.length ? `${day.length} ${day.length === 1 ? 'clase' : 'clases'}, ${statuses.map(s => words[s]).join(', ')}` : 'sin clase'}`;
-    return `<li class="${ymd === dateHelper.today ? 'is-today' : ''}" title="${label}">
+    const rawLabel = `${shortDate(date)}: ${day.length ? `${day.length} ${day.length === 1 ? 'clase' : 'clases'}, ${statuses.map(s => words[s]).join(', ')}` : 'sin clase'}`;
+    const label = DOMPurify.sanitize(rawLabel);
+    return `<li class="${ymd === dateHelper.today ? 'is-today' : ''}" title="${escapeHtmlAttr(rawLabel)}">
           <span class="history-dot${top ? ` is-${top}` : ''}" aria-hidden="true">${day.length > 1 ? day.length : ''}</span><span aria-hidden="true">${letter}</span><span class="sr-only">${label}</span></li>`;
   }).join('');
 

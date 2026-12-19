@@ -19,15 +19,17 @@ Object.assign(AdminPanel, {
     const instructorValue = instructorFilter.value || this.state.selectedInstructor;
     classFilter.innerHTML = Array.from(classTypes).map(val=>{
       const safe = DOMPurify.sanitize(val);
+      const safeAttr = this.escapeHtmlAttr(val);
       const label = val === 'all' ? 'Todas' : safe;
       const selected = val === classValue ? 'selected' : '';
-      return `<option value="${safe}" ${selected}>${label}</option>`;
+      return `<option value="${safeAttr}" ${selected}>${label}</option>`;
     }).join('');
     instructorFilter.innerHTML = Array.from(instructors).map(val=>{
       const safe = DOMPurify.sanitize(val);
+      const safeAttr = this.escapeHtmlAttr(val);
       const label = val === 'all' ? 'Todos' : safe;
       const selected = val === instructorValue ? 'selected' : '';
-      return `<option value="${safe}" ${selected}>${label}</option>`;
+      return `<option value="${safeAttr}" ${selected}>${label}</option>`;
     }).join('');
     this.state.selectedClassType = classFilter.value;
     this.state.selectedInstructor = instructorFilter.value;
