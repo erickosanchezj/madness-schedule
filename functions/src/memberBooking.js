@@ -19,10 +19,29 @@ function asDate(value) {
   return value instanceof Date ? value : null;
 }
 
+const VALID_SUBSCRIPTION_TYPES = new Set(["monthly", "dropin", "totalpass"]);
+
+// Missing or unrecognized subscription types fall back to "monthly" so unpaid accounts fail closed.
+function normalizeSubscriptionType(value) {
+  return typeof value === "string" && VALID_SUBSCRIPTION_TYPES.has(value) ? value : "monthly";
+}
+
 function isBlockedSubscription(user, now) {
-  if (user.subscriptionType !== "monthly" || user.subscriptionStatus === "paid") return false;
-  const graceUntil = asDate(user.subscriptionGraceUntil);
+  const profile = user || {};
+  const subscriptionType = normalizeSubscriptionType(profile.subscriptionType);
+  if (subscriptionType === "dropin") return false;
+  if (subscriptionType === "totalpass") return profile.totalPassVerified !== true;
+  if (profile.subscriptionStatus === "paid") return false;
+  const graceUntil = asDate(profile.subscriptionGraceUntil);
   return !graceUntil || graceUntil.getTime() <= now.getTime();
+}
+
+function getBlockedSubscriptionMessage(user, now) {
+  if (!isBlockedSubscription(user, now)) return null;
+  if (normalizeSubscriptionType(user?.subscriptionType) === "totalpass") {
+    return "Tu cuenta TotalPass está pendiente de verificación.";
+  }
+  return "Tu suscripción mensual requiere pago.";
 }
 
 async function createBooking(request) {
@@ -45,8 +64,9 @@ async function createBooking(request) {
     if (user.blacklisted === true) {
       throw new HttpsError("permission-denied", "Tu cuenta está bloqueada temporalmente.");
     }
-    if (isBlockedSubscription(user, now)) {
-      throw new HttpsError("failed-precondition", "Tu suscripción mensual requiere pago.");
+    const blockedMessage = getBlockedSubscriptionMessage(user, now);
+    if (blockedMessage) {
+      throw new HttpsError("failed-precondition", blockedMessage);
     }
     const lastCancelAt = asDate(user.lastCancelAt);
     if (lastCancelAt && now.getTime() - lastCancelAt.getTime() < COOLDOWN_MS) {
@@ -172,4 +192,4 @@ async function leaveWaitlist(request) {
   return { ok: true };
 }
 
-module.exports = { createBooking, joinWaitlist, leaveWaitlist };
+module.exports = { createBooking, joinWaitlist, leaveWaitlist, isBlockedSubscription };

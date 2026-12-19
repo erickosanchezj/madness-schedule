@@ -68,7 +68,7 @@ function firestoreFixture(documents, waiters = []) {
 }
 
 test('an ordinary booking batches its reads and skips the class waitlist query', async () => {
-  const fixture = firestoreFixture({ 'classes/class': { startAt: startsLater, capacity: 4, enrolledCount: 1 } });
+  const fixture = firestoreFixture({ 'classes/class': { startAt: startsLater, capacity: 4, enrolledCount: 1 }, 'users/member': { subscriptionType: 'monthly', subscriptionStatus: 'paid' } });
   const { createBooking } = load('functions/src/memberBooking.js', fixture.mocks);
   assert.equal((await createBooking(request)).ok, true);
   assert.deepEqual(fixture.reads, [['classes/class', 'bookings/class_member', 'users/member', 'waitlists/class_member']]);
@@ -84,6 +84,7 @@ test('claiming a held spot still removes the entry and shifts only positions beh
     'waitlists/class_ahead': { position: 1 },
     'waitlists/class_member': { position: 2 },
     'waitlists/class_behind': { position: '3' },
+    'users/member': { subscriptionType: 'monthly', subscriptionStatus: 'paid' },
   }, ['class_ahead', 'class_member', 'class_behind']);
   const { createBooking } = load('functions/src/memberBooking.js', fixture.mocks);
   assert.equal((await createBooking(request)).ok, true);
@@ -135,6 +136,7 @@ test('createBooking rejects a hold owner when the class is already at capacity',
       waitlistHoldUserId: 'member', waitlistHoldWaitlistId: 'class_member', waitlistHoldExpiresAt: startsSoon,
     },
     'waitlists/class_member': { position: 1 },
+    'users/member': { subscriptionType: 'monthly', subscriptionStatus: 'paid' },
   });
   const { createBooking } = load('functions/src/memberBooking.js', fixture.mocks);
   await assert.rejects(createBooking(request), /La clase está llena/);
@@ -233,7 +235,8 @@ test('cancelBooking -> onBookingDelete -> createBooking -> onWaitlistExpiration 
     'classes/c1': { name: 'TRX', startAt: futureStart, capacity: 4, enrolledCount: 4 },
     'bookings/c1_u1': { classId: 'c1', userId: 'u1' }, 'bookings/c1_u2': { classId: 'c1', userId: 'u2' },
     'bookings/c1_u3': { classId: 'c1', userId: 'u3' }, 'bookings/c1_u4': { classId: 'c1', userId: 'u4' },
-    'users/u1': {}, 'users/w1': { fcmTokens: { t1: true } }, 'users/w2': { fcmTokens: { t2: true } },
+    'users/u1': {}, 'users/w1': { fcmTokens: { t1: true }, subscriptionType: 'monthly', subscriptionStatus: 'paid' },
+    'users/w2': { fcmTokens: { t2: true }, subscriptionType: 'monthly', subscriptionStatus: 'paid' },
     'waitlists/c1_w1': { classId: 'c1', userId: 'w1', position: 1 },
     'waitlists/c1_w2': { classId: 'c1', userId: 'w2', position: 2 },
   });
