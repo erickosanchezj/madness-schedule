@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUNDLE_VERSION = '20261218-img';
+const BUNDLE_VERSION = '20261218-attr';
 
 // Exact cascade order from index.html.
 const CSS_FILES = [

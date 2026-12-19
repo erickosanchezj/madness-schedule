@@ -88,7 +88,7 @@ Object.assign(AdminPanel, {
         return;
       }
       list.innerHTML = this.state.dailyMessages.map(msg=>{
-        const safeId = DOMPurify.sanitize(msg.id || '');
+        const safeId = this.escapeHtmlAttr(msg.id || '');
         const sanitized = DOMPurify.sanitize(msg.message || '');
         const formatted = sanitized.replace(/\n/g,'<br>') || '<span class="text-zinc-400">(Sin contenido)</span>';
         const rawExcerpt = String(msg.message || '').replace(/\s+/g, ' ').trim();

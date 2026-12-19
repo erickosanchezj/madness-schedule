@@ -98,10 +98,21 @@ const AdminPanel = {
     return `${cleaned.charAt(0).toUpperCase()}${cleaned.slice(1)}`;
   },
 
+  // Escapes &, ", ', <, and > for safe interpolation inside HTML attributes without mutating text.
+  escapeHtmlAttr(value = ''){
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  },
+
   // Sanitizes text and escapes quotes/angle brackets for safe HTML attribute interpolation.
   escapeAttr(value = ''){
     return DOMPurify.sanitize(String(value), { ALLOWED_TAGS: [] })
       .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;');
   },

@@ -182,12 +182,14 @@ Object.assign(AdminPanel, {
       const st = existing[b.userId];
       const selA = st==='attended' ? 'selected-attended':'';
       const selF = st==='absent'   ? 'selected-absent':'';
-      const safeName = DOMPurify.sanitize(b.userName || 'Anónimo');
-      const safeId = DOMPurify.sanitize(b.userId);
+      const rawName = b.userName || 'Anónimo';
+      const safeName = DOMPurify.sanitize(rawName);
+      const safeIdAttr = this.escapeHtmlAttr(b.userId);
+      const safeNameAttr = this.escapeHtmlAttr(rawName);
       return `
         <div class="flex items-center justify-between bg-zinc-900 p-2 rounded-md">
           <span class="text-zinc-300">${safeName}</span>
-          <div class="space-x-2" data-user-id="${safeId}" data-user-name="${safeName}">
+          <div class="space-x-2" data-user-id="${safeIdAttr}" data-user-name="${safeNameAttr}">
             <button class="attendance-btn border border-zinc-600 px-3 py-1 text-xs rounded-md ${selA}" data-status="attended">Asistió</button>
             <button class="attendance-btn border border-zinc-600 px-3 py-1 text-xs rounded-md ${selF}" data-status="absent">Faltó</button>
           </div>

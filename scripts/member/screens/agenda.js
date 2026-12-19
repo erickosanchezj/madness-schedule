@@ -25,7 +25,7 @@ function agendaDailyMessageHTML(){
   if (!message) return '';
   const formatted = DOMPurify.sanitize(message.message || '').replace(/\n/g, '<br>');
   return `
-      <section aria-live="polite" class="announcement card-panel p-4 flex items-start gap-3" data-message-id="${DOMPurify.sanitize(message.id || '')}">
+      <section aria-live="polite" class="announcement card-panel p-4 flex items-start gap-3" data-message-id="${escapeHtmlAttr(message.id || '')}">
         <div class="flex-1 text-sm leading-relaxed text-zinc-100">${formatted}</div>${dailyMessageRotation.messages.length > 1 ? `<button type="button" data-action="pause-messages" aria-pressed="${dailyMessageRotation.paused}" class="text-sm">${dailyMessageRotation.paused ? 'Reanudar' : 'Pausar'}</button>` : ''}
         <button type="button" aria-label="Cerrar anuncio" data-action="dismiss-message" class="text-zinc-400 hover:text-zinc-200">
           <i data-lucide="x" class="w-5 h-5"></i>
@@ -55,7 +55,7 @@ function agendaNextClassHTML(dataError){
       const start = classStart(next);
       const minutes = classDuration(next, related);
       const countdown = todayCountdown(start, minutes);
-      const id = DOMPurify.sanitize(next.classId);
+      const id = escapeHtmlAttr(next.classId);
       const name = DOMPurify.sanitize(next.className || related?.name || '');
       const instructor = DOMPurify.sanitize(related?.instructor || '');
       const day = dayWord(start) || shortDate(start);
@@ -64,7 +64,7 @@ function agendaNextClassHTML(dataError){
       const others = rest.map(b => {
         const s = classStart(b);
         const label = `${DOMPurify.sanitize(b.className || '')} ${(dayWord(s) || shortDate(s)).toLowerCase()} ${timeFmt.format(s)}`;
-        return `<button type="button" data-action="navigate-details" data-class-id="${DOMPurify.sanitize(b.classId)}" class="agenda-more">
+        return `<button type="button" data-action="navigate-details" data-class-id="${escapeHtmlAttr(b.classId)}" class="agenda-more">
           <span>${rest.length === 1 ? '+1 reserva' : 'Reserva'}: <b>${label}</b></span><i data-lucide="chevron-right" aria-hidden="true"></i></button>`;
       }).join('');
       body = `
@@ -111,7 +111,7 @@ function agendaScheduleHTML(dataError){
     const instructor = DOMPurify.sanitize(cls.instructor || '');
     const hhmm = timeFmt.format(start);
     return `
-      <button type="button" data-action="navigate-details" data-class-id="${DOMPurify.sanitize(cls.id)}"
+      <button type="button" data-action="navigate-details" data-class-id="${escapeHtmlAttr(cls.id)}"
         class="schedule-row${status.tone === 'mine' ? ' is-booked' : ''}">
         <time class="schedule-time">${hhmm}</time>
         <span class="schedule-card">

@@ -11,8 +11,9 @@ function getClassDetailsScreenHTML(classId){
   const minutes = classDuration(cls);
   const hhmm = timeFmt.format(start);
   const countdown = todayCountdown(start, minutes);
-  const safeId = DOMPurify.sanitize(cls.id);
+  const safeId = escapeHtmlAttr(cls.id);
   const safeName = DOMPurify.sanitize(cls.name || '');
+  const safeNameAttr = escapeHtmlAttr(cls.name || '');
   const day = [dayWord(start), shortDate(start)].filter(Boolean).join(' ');
   // The hero shows the start time only; the Duración tile gives the length.
   const durationLabel = minutes % 60 === 0 && minutes >= 120 ? `${minutes / 60} h` : `${minutes} min`;
@@ -41,7 +42,7 @@ function getClassDetailsScreenHTML(classId){
       </div>
       <div class="class-detail-content">
         <header class="class-detail-hero">
-          <img src="${coverHelper.forClass(cls)}" class="class-detail-hero-image" alt="${safeName}">
+          <img src="${coverHelper.forClass(cls)}" class="class-detail-hero-image" alt="${safeNameAttr}">
           <div class="class-detail-hero-content">
             ${countdown ? `<span class="class-pill">${countdown}</span>` : ''}
             <h1 class="class-detail-title">${safeName}</h1>

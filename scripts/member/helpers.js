@@ -3,6 +3,16 @@
 // Keeps formatting identical on every screen (Mexico City time).
 // RELEVANT FILES: scripts/member/screens/agenda.js, scripts/member/screens/history.js, scripts/member/state.js
 
+// Escapes &, ", ', <, and > for safe interpolation inside HTML attributes without mutating text.
+function escapeHtmlAttr(value = ''){
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 // ---- Helpers (fechas, UI, etc.)
 const MX_TZ = 'America/Mexico_City';
 const ymdFmt = new Intl.DateTimeFormat('en-CA',{ timeZone: MX_TZ, year:'numeric', month:'2-digit', day:'2-digit' });
