@@ -131,6 +131,7 @@ function renderAuthScreen(isLogin=true){
         <input autocomplete="${isLogin ? 'current-password' : 'new-password'}" type="password" id="password-input" placeholder="Contraseña" class="w-full bg-zinc-800 text-white p-3 rounded-md border border-zinc-700 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
       </div>
       <button id="auth-button" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-md mt-6">${isLogin ? 'Iniciar Sesión' : 'Registrarse'}</button>
+      <p id="auth-error" role="alert" aria-atomic="true" class="text-rose-400 text-sm text-center mt-4 hidden"></p>
       <p class="text-center text-zinc-400 mt-6">
         ${isLogin ? '¿No tienes cuenta?' : '¿Ya tienes cuenta?'}
         <button type="button" id="auth-toggle" class="font-semibold text-indigo-400 hover:underline bg-transparent border-0 p-0 cursor-pointer">${isLogin ? 'Regístrate' : 'Inicia Sesión'}</button>

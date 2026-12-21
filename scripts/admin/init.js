@@ -206,9 +206,9 @@ Object.assign(AdminPanel, {
       });
     return this._recaptchaInitPromise;
   },
-  formatAuthError(err) {
-    const code = err && err.code;
-    if (
+  isRetryableRecaptchaError(code) {
+    return (
+      code === 'auth/internal-error' ||
       code === 'auth/captcha-check-failed' ||
       code === 'auth/missing-recaptcha-token' ||
       code === 'auth/invalid-recaptcha-token' ||
@@ -216,11 +216,21 @@ Object.assign(AdminPanel, {
       code === 'auth/invalid-recaptcha-client-type' ||
       code === 'auth/invalid-recaptcha-version' ||
       code === 'auth/recaptcha-not-enabled'
-    ) {
-      return 'No se pudo completar la verificación de seguridad. Recarga la página e intenta de nuevo.';
+    );
+  },
+  formatAuthError(err) {
+    const code = err && err.code;
+    if (code === 'auth/internal-error') {
+      return 'No se pudo cargar la verificación de seguridad (reCAPTCHA). Revisa tu conexión o desactiva bloqueadores de anuncios e intenta de nuevo.';
+    }
+    if (this.isRetryableRecaptchaError(code)) {
+      return 'No se pudo completar la verificación de seguridad. Desactiva bloqueadores de anuncios o recarga la página e intenta de nuevo.';
     }
     if (code === 'auth/too-many-requests') {
       return 'Demasiados intentos. Espera unos minutos antes de volver a intentarlo.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Error de conexión. Revisa tu internet e intenta de nuevo.';
     }
     return 'Error: ' + ((err && err.message) || 'No se pudo iniciar sesión.');
   },
@@ -243,6 +253,9 @@ Object.assign(AdminPanel, {
     try {
       await this.auth.signInWithEmailAndPassword(email, pass);
     } catch (err) {
+      if (this.isRetryableRecaptchaError(err && err.code)) {
+        this._recaptchaInitPromise = null;
+      }
       errEl.textContent = this.formatAuthError(err);
       errEl.classList.remove('hidden');
     }

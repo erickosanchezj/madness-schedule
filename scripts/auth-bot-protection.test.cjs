@@ -82,6 +82,18 @@ test('AdminPanel.login ignores stubbed turnstile global, calls Firebase Auth, an
   assert.match(errEl.textContent, /verificación de seguridad/i);
   assert.equal(turnstileCalls.length, 0, 'AdminPanel.login error path must not call turnstile.reset');
 
+  // Script-load failure in Audit mode (auth/internal-error) shows actionable reCAPTCHA guidance, resets init cache, and allows retry.
+  sandbox.AdminPanel._recaptchaInitPromise = Promise.resolve();
+  nextReject = Object.assign(new Error('Firebase: Error (auth/internal-error).'), { code: 'auth/internal-error' });
+  await sandbox.AdminPanel.login();
+  assert.equal(errEl.hidden, false);
+  assert.match(errEl.textContent, /reCAPTCHA/i);
+  assert.match(errEl.textContent, /intenta de nuevo/i);
+  assert.equal(sandbox.AdminPanel._recaptchaInitPromise, null, 'AdminPanel.login must reset cached reCAPTCHA init promise for retry');
+  nextReject = null;
+  await sandbox.AdminPanel.login();
+  assert.equal(errEl.hidden, true, 'Successful retry must clear the inline error message');
+
   // Rate-limiting rejection surfaces a clear Spanish throttle message.
   nextReject = Object.assign(new Error('TOO_MANY_ATTEMPTS'), { code: 'auth/too-many-requests' });
   await sandbox.AdminPanel.login();
@@ -92,8 +104,17 @@ test('app.handleAuth ignores stubbed turnstile global, calls Firebase Auth, and 
   const turnstileCalls = [];
   const authCalls = [];
   const alerts = [];
+  let resetCalls = 0;
   let nextReject = null;
   let spinnerHidden = true;
+  const authErrEl = {
+    textContent: '',
+    hidden: true,
+    classList: {
+      add(cls) { if (cls === 'hidden') authErrEl.hidden = true; },
+      remove(cls) { if (cls === 'hidden') authErrEl.hidden = false; },
+    },
+  };
 
   const inputs = { 'email-input': { value: ' member@example.com ' }, 'password-input': { value: 'member-pass' } };
   const ctx = {
@@ -104,7 +125,7 @@ test('app.handleAuth ignores stubbed turnstile global, calls Firebase Auth, and 
       },
     },
     document: {
-      getElementById: (id) => inputs[id] || null,
+      getElementById: (id) => (id === 'auth-error' ? authErrEl : inputs[id] || null),
     },
     loadingSpinner: {
       classList: {
@@ -112,6 +133,7 @@ test('app.handleAuth ignores stubbed turnstile global, calls Firebase Auth, and 
         add(cls) { if (cls === 'hidden') spinnerHidden = true; },
       },
     },
+    resetAuthRecaptchaReady: () => { resetCalls += 1; },
     auth: {
       signInWithEmailAndPassword(email, pass) {
         authCalls.push({ op: 'signIn', email, pass });
@@ -138,17 +160,31 @@ test('app.handleAuth ignores stubbed turnstile global, calls Firebase Auth, and 
     { op: 'signUp', email: 'member@example.com', pass: 'member-pass' },
   ]);
 
-  // Missing reCAPTCHA token rejection shows a clear Spanish message and hides the spinner.
+  // Missing reCAPTCHA token rejection shows a clear inline Spanish message and hides the spinner.
   nextReject = Object.assign(new Error('MISSING_RECAPTCHA_TOKEN'), { code: 'auth/missing-recaptcha-token' });
   await appObj.handleAuth(true);
   assert.equal(spinnerHidden, true);
-  assert.match(alerts[alerts.length - 1], /verificación de seguridad/i);
+  assert.equal(authErrEl.hidden, false);
+  assert.match(authErrEl.textContent, /verificación de seguridad/i);
+
+  // Script-load failure in Audit mode (auth/internal-error) shows actionable reCAPTCHA guidance, resets init cache, and allows retry.
+  nextReject = Object.assign(new Error('Firebase: Error (auth/internal-error).'), { code: 'auth/internal-error' });
+  await appObj.handleAuth(true);
+  assert.equal(spinnerHidden, true);
+  assert.equal(authErrEl.hidden, false);
+  assert.match(authErrEl.textContent, /reCAPTCHA/i);
+  assert.match(authErrEl.textContent, /intenta de nuevo/i);
+  assert.equal(resetCalls, 2, 'Retryable reCAPTCHA errors must reset cached init promise');
+  nextReject = null;
+  await appObj.handleAuth(true);
+  assert.equal(authErrEl.hidden, true, 'Successful retry must clear the inline auth error');
 
   // Rate limiting shows a clear Spanish message and hides the spinner.
   nextReject = Object.assign(new Error('TOO_MANY_ATTEMPTS'), { code: 'auth/too-many-requests' });
   await appObj.handleAuth(false);
   assert.equal(spinnerHidden, true);
-  assert.match(alerts[alerts.length - 1], /Demasiados intentos/i);
+  assert.match(authErrEl.textContent, /Demasiados intentos/i);
+  assert.equal(alerts.length, 0, 'Inline #auth-error should avoid modal alert dialogs');
 });
 
 test('both member and admin entry points initialize Firebase reCAPTCHA Enterprise before auth', async () => {

@@ -38,6 +38,10 @@ function ensureAuthRecaptchaReady(loadModularAuth) {
   return authRecaptchaInitPromise;
 }
 
+function resetAuthRecaptchaReady() {
+  authRecaptchaInitPromise = null;
+}
+
 const functionsSvc = firebase.app().functions('us-central1');
 const cancelBookingCallable = functionsSvc.httpsCallable('cancelBooking');
 const createBookingCallable = functionsSvc.httpsCallable('createBooking');

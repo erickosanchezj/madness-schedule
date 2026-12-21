@@ -13,22 +13,48 @@ const BOT_AUTH_ERROR_CODES = new Set([
   'auth/recaptcha-not-enabled',
 ]);
 
+function isRetryableRecaptchaError(code) {
+  return code === 'auth/internal-error' || BOT_AUTH_ERROR_CODES.has(code);
+}
+
 function formatMemberAuthError(err) {
   const code = err?.code;
+  if (code === 'auth/internal-error') {
+    return 'No se pudo cargar la verificación de seguridad (reCAPTCHA). Revisa tu conexión o desactiva bloqueadores de anuncios e intenta de nuevo.';
+  }
   if (BOT_AUTH_ERROR_CODES.has(code)) {
-    return 'No se pudo completar la verificación de seguridad. Recarga la página e intenta de nuevo.';
+    return 'No se pudo completar la verificación de seguridad. Desactiva bloqueadores de anuncios o recarga la página e intenta de nuevo.';
   }
   if (code === 'auth/too-many-requests') {
     return 'Demasiados intentos. Espera unos minutos antes de volver a intentarlo.';
   }
+  if (code === 'auth/network-request-failed') {
+    return 'Error de conexión. Revisa tu internet e intenta de nuevo.';
+  }
   return err?.message || 'No se pudo completar la autenticación. Intenta de nuevo.';
+}
+
+function setMemberAuthError(message) {
+  const errEl = document.getElementById('auth-error');
+  if (!errEl) {
+    if (message) alert(message);
+    return;
+  }
+  if (!message) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+    return;
+  }
+  errEl.textContent = message;
+  errEl.classList.remove('hidden');
 }
 
 const app = {
   handleAuth: async (isLogin)=>{
     const email = document.getElementById('email-input').value.trim();
     const pass  = document.getElementById('password-input').value;
-    if (!email || !pass){ alert('Por favor, ingresa correo y contraseña.'); return; }
+    setMemberAuthError('');
+    if (!email || !pass){ setMemberAuthError('Por favor, ingresa correo y contraseña.'); return; }
     loadingSpinner.classList.remove('hidden');
     // Ensure reCAPTCHA Enterprise config is initialized before auth (required for Audit mode assessments).
     if (typeof ensureAuthRecaptchaReady === 'function') {
@@ -38,7 +64,10 @@ const app = {
     try {
       await (isLogin ? auth.signInWithEmailAndPassword(email,pass) : auth.createUserWithEmailAndPassword(email,pass));
     } catch (err) {
-      alert(formatMemberAuthError(err));
+      if (isRetryableRecaptchaError(err?.code) && typeof resetAuthRecaptchaReady === 'function') {
+        resetAuthRecaptchaReady();
+      }
+      setMemberAuthError(formatMemberAuthError(err));
       loadingSpinner.classList.add('hidden');
     }
   },
