@@ -117,40 +117,7 @@ function startAuthGate(){
 // ---- Auth gate
 
 // ---- UI (auth / render / acciones) — *tu lógica original con mínimos cambios* ----
-const TURNSTILE_SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
-let turnstileScriptPromise = null;
-
-// Loads Turnstile only when the sign-in screen mounts so signed-in members skip it completely.
-function loadTurnstileScript() {
-  if (window.turnstile?.render) return Promise.resolve(window.turnstile);
-  if (turnstileScriptPromise) return turnstileScriptPromise;
-  const existing = document.querySelector?.(`script[src="${TURNSTILE_SCRIPT_SRC}"]`);
-  if (existing) {
-    turnstileScriptPromise = new Promise((resolve, reject) => {
-      existing.addEventListener('load', () => resolve(window.turnstile), { once: true });
-      existing.addEventListener('error', (err) => {
-        turnstileScriptPromise = null;
-        reject(err);
-      }, { once: true });
-    });
-    return turnstileScriptPromise;
-  }
-  turnstileScriptPromise = new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = TURNSTILE_SCRIPT_SRC;
-    script.async = true;
-    script.defer = true;
-    script.onload = () => resolve(window.turnstile);
-    script.onerror = (err) => {
-      turnstileScriptPromise = null;
-      script.remove?.();
-      reject(err);
-    };
-    (document.head || document.documentElement).appendChild(script);
-  });
-  return turnstileScriptPromise;
-}
-
+// Bot protection is enforced server-side by Firebase Identity Platform (reCAPTCHA Enterprise).
 function renderAuthScreen(isLogin=true){
   authContainer.innerHTML = `
     <div class="auth-panel w-full max-w-md mx-auto">
@@ -162,58 +129,20 @@ function renderAuthScreen(isLogin=true){
         <input autocomplete="email" inputmode="email" type="email" id="email-input" placeholder="Correo electrónico" class="w-full bg-zinc-800 text-white p-3 rounded-md border border-zinc-700 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
         <label class="field-label" for="password-input">Contraseña</label>
         <input autocomplete="${isLogin ? 'current-password' : 'new-password'}" type="password" id="password-input" placeholder="Contraseña" class="w-full bg-zinc-800 text-white p-3 rounded-md border border-zinc-700 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-        
-        <div id="turnstile-widget"></div>
-
       </div>
       <button id="auth-button" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-md mt-6">${isLogin ? 'Iniciar Sesión' : 'Registrarse'}</button>
+      <p id="auth-error" role="alert" aria-atomic="true" class="text-rose-400 text-sm text-center mt-4 hidden"></p>
       <p class="text-center text-zinc-400 mt-6">
         ${isLogin ? '¿No tienes cuenta?' : '¿Ya tienes cuenta?'}
         <button type="button" id="auth-toggle" class="font-semibold text-indigo-400 hover:underline bg-transparent border-0 p-0 cursor-pointer">${isLogin ? 'Regístrate' : 'Inicia Sesión'}</button>
       </p>
     </div>`;
-  
-    // 2. ADDED: Manually render the widget after the HTML is on the page
-    const authButton = document.getElementById('auth-button');
-    const widgetContainer = document.getElementById('turnstile-widget');
 
-    // Disable the button until Turnstile is fully ready to avoid ReferenceErrors on slow networks
-    authButton.disabled = true;
-
-    const enableAuthButton = () => { authButton.disabled = false; };
-
-    let aborted = false;
-    const renderTurnstileWhenReady = () => {
-      if (aborted || !widgetContainer || widgetContainer.isConnected === false) return;
-      if (widgetContainer.dataset.rendered === '1'){
-        enableAuthButton();
-        return;
-      }
-
-      const api = window.turnstile;
-      if (api?.render){
-        api.render(widgetContainer, {
-          sitekey: '0x4AAAAAABwCDMFGoF_Z-wjY'
-        });
-        widgetContainer.dataset.rendered = '1';
-        enableAuthButton();
-        return;
-      }
-
-      // Retry shortly after to give the async script time to load before enabling auth
-      setTimeout(renderTurnstileWhenReady, 250);
-    };
-
-    if (widgetContainer) {
-      void loadTurnstileScript()
-        .then(() => renderTurnstileWhenReady())
-        .catch(() => { aborted = true; });
-      renderTurnstileWhenReady();
-    } else {
-      enableAuthButton();
-    }
-
-    authButton.onclick = () => app.handleAuth(isLogin);
-    document.getElementById('auth-toggle').onclick = (e)=>{ e.preventDefault(); renderAuthScreen(!isLogin); };
-    lucide.createIcons({ root: authContainer });
+  const authButton = document.getElementById('auth-button');
+  authButton.onclick = () => app.handleAuth(isLogin);
+  document.getElementById('auth-toggle').onclick = (e)=>{ e.preventDefault(); renderAuthScreen(!isLogin); };
+  if (typeof ensureAuthRecaptchaReady === 'function') {
+    void ensureAuthRecaptchaReady();
   }
+  lucide.createIcons({ root: authContainer });
+}

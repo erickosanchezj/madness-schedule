@@ -16,6 +16,32 @@ firebase.initializeApp(firebaseConfig);
 
 const db = firebase.firestore();
 const auth = firebase.auth();
+const FIREBASE_AUTH_MODULAR_URL = 'https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js';
+let authRecaptchaInitPromise = null;
+
+// Loads Firebase's supported initializeRecaptchaConfig(auth) API so Audit and Enforce modes send assessments.
+function ensureAuthRecaptchaReady(loadModularAuth) {
+  if (!auth) return Promise.resolve();
+  if (authRecaptchaInitPromise) return authRecaptchaInitPromise;
+  const loadSdk = typeof loadModularAuth === 'function'
+    ? loadModularAuth
+    : (url) => import(url);
+  authRecaptchaInitPromise = Promise.resolve()
+    .then(() => loadSdk(FIREBASE_AUTH_MODULAR_URL))
+    .then((mod) => (typeof mod?.initializeRecaptchaConfig === 'function'
+      ? mod.initializeRecaptchaConfig(auth)
+      : undefined))
+    .catch((err) => {
+      authRecaptchaInitPromise = null;
+      console.warn('reCAPTCHA Enterprise init skipped:', err?.code || err?.message || err);
+    });
+  return authRecaptchaInitPromise;
+}
+
+function resetAuthRecaptchaReady() {
+  authRecaptchaInitPromise = null;
+}
+
 const functionsSvc = firebase.app().functions('us-central1');
 const cancelBookingCallable = functionsSvc.httpsCallable('cancelBooking');
 const createBookingCallable = functionsSvc.httpsCallable('createBooking');

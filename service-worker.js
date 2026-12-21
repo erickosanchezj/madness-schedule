@@ -91,12 +91,12 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 // -------- App shell cache (cache-first for versioned images, stale-while-revalidate for other assets, network-first for navigations) --------
-const SHELL_CACHE = "madness-shell-v9";
+const SHELL_CACHE = "madness-shell-v10";
 const PRECACHE_URLS = [
   "/index.html",
   "/manifest.json",
-  "/styles/member-bundle.min.css?v=20261218-token-cap",
-  "/scripts/dist/member-core.min.js?v=20261218-token-cap",
+  "/styles/member-bundle.min.css?v=20261218-bot-auth",
+  "/scripts/dist/member-core.min.js?v=20261218-bot-auth",
   "/images/icon-192x192.png",
   "/images/backgrounds/madness-texture-mobile.webp?v=20261218-img",
   "/images/madness-cross-training-logo.webp?v=20261218-img",
@@ -133,7 +133,7 @@ self.addEventListener("activate", (event) => {
 const putInCache = (cache, request, response) =>
   cache.put(request, response).catch((err) => log("Cache write warning:", err));
 
-// Intercepta solo GET del mismo origen; deja pasar APIs externas (Firebase, Turnstile, GA) y mutaciones
+// Intercepta solo GET del mismo origen; deja pasar APIs externas (Firebase, reCAPTCHA, GA) y mutaciones
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
