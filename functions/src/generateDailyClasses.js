@@ -70,11 +70,12 @@ exports.generateDailyClasses = onSchedule(
       });
     }
 
-    const batch = db.batch();
-    const created = [];
+    const pending = [];
     const planned = [];
 
     for (const target of targets) {
+      // Holiday dates are set up separately by an admin, including closed days.
+      if (Object.hasOwn(weeklySchedule, `holiday_${target.date}`)) continue;
       const templateForDay = weeklySchedule[String(target.dow)] || [];
       if (!templateForDay.length) continue;
 
@@ -89,7 +90,7 @@ exports.generateDailyClasses = onSchedule(
           duration
         );
 
-        planned.push({ entry, duration, startAt, endAt, classDate, timeUTC });
+        planned.push({ entry, duration, startAt, endAt, classDate, timeUTC, localDate: target.date });
       }
     }
 
@@ -101,7 +102,7 @@ exports.generateDailyClasses = onSchedule(
     }));
 
     // Build the batch in template order so duplicate time slots are still skipped.
-    for (const { entry, duration, startAt, endAt, classDate, timeUTC } of planned) {
+    for (const { entry, duration, startAt, endAt, classDate, timeUTC, localDate } of planned) {
       const existingTimes = existingTimesByDate.get(classDate);
       if (existingTimes.has(timeUTC)) {
         continue;
@@ -118,7 +119,7 @@ exports.generateDailyClasses = onSchedule(
       // Stable IDs make scheduler retries and overlapping runs idempotent.
       const classKey = `${classDate}_${timeUTC.replace(":", "")}`;
       const docRef = db.collection("classes").doc(`generated_${classKey}`);
-      batch.set(docRef, {
+      const data = {
         name: entry?.name,
         time: timeUTC,
         instructor: entry?.instructor || "Por Asignar",
@@ -135,23 +136,34 @@ exports.generateDailyClasses = onSchedule(
           `https://placehold.co/400x250/1f2937/ffffff?text=${encodeURIComponent(
             entry?.name || "Clase"
           )}`,
-      }, { merge: true });
+      };
 
       existingTimes.add(timeUTC);
-      created.push({
+      pending.push({ docRef, data, localDate, summary: {
         id: docRef.id,
         date: classDate,
         time: timeFormatter.format(startAt.toDate()),
         name: entry?.name,
-      });
+      } });
     }
 
-    if (!created.length) {
+    if (!pending.length) {
       console.log("[generateDailyClasses] Schedule already up to date");
       return { created: 0 };
     }
 
-    await batch.commit();
+    // A holiday can be saved while this job is running. Reading overrides in
+    // the same transaction as the writes prevents recreating regular classes.
+    const created = await db.runTransaction(async tx => {
+      const localDates = [...new Set(pending.map(item => item.localDate))];
+      const overrides = await Promise.all(localDates.map(date =>
+        tx.get(db.collection('schedule_template').doc(`holiday_${date}`))));
+      const blocked = new Set(localDates.filter((_, i) => overrides[i].exists));
+      const accepted = pending.filter(item => !blocked.has(item.localDate));
+      accepted.forEach(item => tx.set(item.docRef, item.data, { merge: true }));
+      return accepted.map(item => item.summary);
+    });
+    if (!created.length) return { created: 0 };
     console.log(
       `[generateDailyClasses] Created ${created.length} classes:`,
       created

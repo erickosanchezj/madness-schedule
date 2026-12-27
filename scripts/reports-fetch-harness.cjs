@@ -54,6 +54,10 @@ function makeElement(id, opts = {}) {
 }
 
 function createHarness(options = {}) {
+  const ClockDate = options.now ? class extends Date {
+    constructor(...args) { super(...(args.length ? args : [options.now])); }
+    static now() { return new Date(options.now).getTime(); }
+  } : Date;
   const collections = options.collections || {
     attendance: [],
     classes: [],
@@ -182,7 +186,7 @@ function createHarness(options = {}) {
   }
 
   const sandbox = {
-    console, Date, Intl, Math, Number, String, Object, Array, Map, Set, Promise,
+    console, Date: ClockDate, Intl, Math, Number, String, Object, Array, Map, Set, Promise,
     DOMPurify: { sanitize: (v) => String(v ?? '') },
     lucide: { createIcons() {} },
     Chart: FakeChart,

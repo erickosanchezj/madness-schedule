@@ -24,6 +24,7 @@ const TEN_DAY_MS = 10 * 24 * 60 * 60 * 1000;
 exports.createBooking = onCall({ region: "us-central1" }, memberBooking.createBooking);
 exports.joinWaitlist = onCall({ region: "us-central1" }, memberBooking.joinWaitlist);
 exports.leaveWaitlist = onCall({ region: "us-central1" }, memberBooking.leaveWaitlist);
+exports.saveHolidaySchedule = onCall({ region: "us-central1" }, request => require("./src/holidaySchedule").saveHolidaySchedule(request));
 
 // Admin "Eliminar clase": notifies booked members and the waitlist, then deletes everything.
 const { cancelClass } = require("./src/cancelClass");

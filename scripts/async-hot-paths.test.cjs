@@ -98,9 +98,13 @@ test('weekly generation overlaps unique UTC date reads and keeps duplicate/idemp
     ] }),
   }));
   const db = {
-    batch: () => ({ set: (ref, data) => writes.push({ ref, data }), commit: async () => order.push('commit') }),
+    runTransaction: async callback => {
+      const result = await callback({ get: async () => ({ exists: false }), set: (ref, data) => writes.push({ ref, data }) });
+      order.push('commit');
+      return result;
+    },
     collection: name => {
-      if (name === 'schedule_template') return { get: async () => ({ empty: false, forEach: cb => templates.forEach(cb) }) };
+      if (name === 'schedule_template') return { get: async () => ({ empty: false, forEach: cb => templates.forEach(cb) }), doc: id => ({ id }) };
       if (name === 'notifications') return { add: async () => order.push('summary') };
       assert.equal(name, 'classes');
       return {

@@ -118,7 +118,7 @@ test('subsequent booking onSnapshot updates metrics in memory with 0 get queries
 });
 
 test('canceling a class while Reportes is open reconciles classesByDay so capacity and revenue target drop to 0', async () => {
-  const h = createHarness({ collections: sampleCollections, initialTab: 'reportes', includeListeners: true });
+  const h = createHarness({ collections: sampleCollections, initialTab: 'reportes', includeListeners: true, now: '2026-12-16T18:00:00Z' });
 
   // Start weekly classes listener (covers 2026-12-14..2026-12-20) and load Reportes
   h.AdminPanel.listenWeeklyClasses();

@@ -30,6 +30,7 @@ Object.assign(AdminPanel, {
     document.getElementById('logout-btn').onclick = () => this.logout();
     document.getElementById('gen-classes-btn').onclick = () => this.generateDailyClasses();
     document.getElementById('create-class-btn').onclick = () => this.showCreateClassModal();
+    this.setupHolidaySchedule?.();
     document.getElementById('att-refresh').onclick = () => this.fetchAttendanceData(true);
     const resetStrikesBtn = document.getElementById('reset-strikes-btn');
     if (resetStrikesBtn) resetStrikesBtn.onclick = () => this.resetAllStrikesForEveryone();
@@ -184,6 +185,7 @@ Object.assign(AdminPanel, {
   async loadWeeklyScheduleTemplate(){
     const snap = await this.db.collection('schedule_template').get();
     if (snap.empty) throw new Error('No existe la plantilla de horario.');
+    this.state.weeklySchedule = {};
     snap.forEach(doc => { this.state.weeklySchedule[doc.id] = doc.data().classes || []; });
   },
 

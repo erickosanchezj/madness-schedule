@@ -18,6 +18,8 @@ Object.assign(AdminPanel, {
   },
 
   async generateDailyClasses(){
+    // Refresh holiday overrides so another admin's changes are respected.
+    await this.loadWeeklyScheduleTemplate();
     if (!Object.keys(this.state.weeklySchedule).length) {
       this.showToast({ title:'Plantilla no cargada', variant:'warn' });
       return;
@@ -41,11 +43,10 @@ Object.assign(AdminPanel, {
       return;
     }
 
-    const batch = this.db.batch();
-    let created = 0;
-    const createdList = [];
+    const pending = [];
 
     for (const d of days){
+      if (Object.hasOwn(this.state.weeklySchedule, `holiday_${d.dateStr}`)) continue;
       const tpl = this.state.weeklySchedule[String(d.dow)] || [];
       if (!tpl.length) continue;
 
@@ -66,7 +67,7 @@ Object.assign(AdminPanel, {
         const ref = this.db.collection('classes').doc();
         const isTRX = /trx/i.test(c.name || "");
         const capacity = (typeof c.capacity === "number") ? c.capacity : (isTRX ? 13 : 15);
-        batch.set(ref,{
+        const data = {
           name: c.name,
           time: timeUTC,
           instructor: c.instructor || 'Por Asignar',
@@ -78,17 +79,24 @@ Object.assign(AdminPanel, {
           endAt,
           description:`Clase de ${c.name}`,
           image:`https://placehold.co/400x250/1f2937/ffffff?text=${encodeURIComponent(c.name)}`
-        });
+        };
         existingKeys.add(classKey);
-        createdList.push({ date: d.dateStr, time: c.time, name: c.name });
-        created++;
+        pending.push({ ref, data, date: d.dateStr, time: c.time, name: c.name });
       }
     }
 
-    if (created>0){
-      await batch.commit();
+    if (pending.length){
+      // Check overrides in the write transaction in case they changed while loading.
+      const createdList = await this.db.runTransaction(async tx => {
+        const dates = [...new Set(pending.map(item => item.date))];
+        const overrides = await Promise.all(dates.map(date => tx.get(this.db.collection('schedule_template').doc(`holiday_${date}`))));
+        const blocked = new Set(dates.filter((_, i) => overrides[i].exists));
+        const accepted = pending.filter(item => !blocked.has(item.date));
+        accepted.forEach(item => tx.set(item.ref, item.data));
+        return accepted.map(({ date, time, name }) => ({ date, time, name }));
+      });
       console.log('Clases generadas:', createdList);
-      this.showToast({ title:'Clases generadas', message:`Se crearon ${created} clases` });
+      this.showToast({ title:'Clases generadas', message:`Se crearon ${createdList.length} clases` });
     } else {
       this.showToast({ title:'Horario al día', message:'No hay clases nuevas por crear', variant:'warn' });
     }

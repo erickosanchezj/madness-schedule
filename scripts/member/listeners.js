@@ -21,6 +21,30 @@ let attendanceListenerLoaded = false;
 let historyBackfillGeneration = 0;
 let pendingAgendaResumeRefresh = false;
 let resumeRefreshHandlersAttached = false;
+let dailyMessageTimer = null, dailyMessageDocs = [], dailyMessageDate = '';
+function refreshVisibleDailyMessages(){
+  const today = dateHelper.today;
+  dailyMessageDate = today;
+  const dismissed = readDismissedMessages();
+  const activeMessages = dailyMessageDocs.map(doc => {
+    const data = doc.data() || {};
+    const message = typeof data.message === 'string' ? data.message.trim() : '';
+    return { id: doc.id, ...data, message };
+  }).filter(msg => msg.isActive && msg.message && !isDailyMessageExpired(msg) &&
+    !dismissed.includes(dismissKey(msg)) && (!msg.startDate || msg.startDate <= today) &&
+    (!msg.endDate || msg.endDate >= today));
+  if (!activeMessages.length){
+    stopDailyMessageRotation();
+    state.dailyMessage = null;
+    scheduleRenderFor('dailyMessage');
+  } else if (activeMessages.length === 1){
+    stopDailyMessageRotation();
+    state.dailyMessage = activeMessages[0];
+    scheduleRenderFor('dailyMessage');
+  } else {
+    startDailyMessageRotation(activeMessages);
+  }
+}
 function dayKeyForTimestamp(ms){
   const dt = new Date(ms);
   if (typeof dateHelper !== 'undefined' && typeof dateHelper.getYYYYMMDD === 'function') {
@@ -74,6 +98,9 @@ function detachListeners(){
   if (unsubWaitlist){ try{unsubWaitlist();}catch{}; unsubWaitlist=null; }
   if (unsubUser){ try{unsubUser();}catch{}; unsubUser=null; }
   if (unsubDailyMessage){ try{unsubDailyMessage();}catch{}; unsubDailyMessage=null; }
+  if (dailyMessageTimer) clearInterval(dailyMessageTimer);
+  dailyMessageTimer = null;
+  dailyMessageDocs = [];
   if (unsubAttendance){ try{unsubAttendance();}catch{}; unsubAttendance=null; }
   stopDailyMessageRotation();
   state.dailyMessage = null;
@@ -267,30 +294,18 @@ function attachAgendaListeners(){
     .orderBy('createdAt', 'desc')
     .limit(10)
     .onSnapshot(snap => {
-      const dismissed = readDismissedMessages();
-      const activeMessages = snap.docs.map(doc => {
-        const data = doc.data() || {};
-        const rawText = typeof data.message === 'string' ? data.message.trim() : '';
-        return { id: doc.id, ...data, message: rawText };
-      }).filter(msg => msg.isActive && msg.message && !isDailyMessageExpired(msg) && !dismissed.includes(dismissKey(msg)));
-      if (!activeMessages.length){
-        stopDailyMessageRotation();
-        state.dailyMessage = null;
-        scheduleRenderFor('dailyMessage');
-        return;
-      }
-      if (activeMessages.length === 1){
-        stopDailyMessageRotation();
-        state.dailyMessage = activeMessages[0];
-        scheduleRenderFor('dailyMessage');
-        return;
-      }
-      startDailyMessageRotation(activeMessages);
+      dailyMessageDocs = snap.docs;
+      refreshVisibleDailyMessages();
     }, err => {
       console.error('Error mensaje diario:', err);
       stopDailyMessageRotation();
       state.dailyMessage = null;
       scheduleRenderFor('dailyMessage');
     });
+  if (typeof setInterval === 'function') {
+    dailyMessageTimer = setInterval(() => {
+      if (dateHelper.today !== dailyMessageDate) refreshVisibleDailyMessages();
+    }, 60000);
+  }
   listenersAttached=true;
 }

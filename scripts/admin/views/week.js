@@ -13,6 +13,25 @@ document.querySelector('[data-view="week"]').outerHTML = `
       <div class="space-y-6">
         <section class="admin-card" aria-labelledby="week-title">
           <h2 id="week-title" class="admin-card-title">Clases de la semana</h2>
+          <details class="mb-4 p-4 bg-zinc-800 rounded-lg">
+            <summary class="cursor-pointer font-semibold text-emerald-400">Horario de días festivos</summary>
+            <form id="holiday-form" class="space-y-4 mt-4">
+              <p class="text-sm text-zinc-300">Elige un periodo y agrega las clases que se repiten cada semana. Los días sin clases quedarán cerrados al horario habitual.</p>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label class="text-sm">Desde <input id="holiday-start" type="date" required class="w-full bg-zinc-700 p-2 rounded mt-1"></label>
+                <label class="text-sm">Hasta <input id="holiday-end" type="date" required class="w-full bg-zinc-700 p-2 rounded mt-1"></label>
+              </div>
+              <div id="holiday-classes" class="space-y-3"></div>
+              <button id="holiday-add-class" type="button" class="bg-zinc-700 hover:bg-zinc-600 text-white font-semibold py-2 px-4 rounded">Agregar clase</button>
+              <label class="block text-sm">Mensaje para alumnos durante el periodo (opcional)
+                <textarea id="holiday-message" class="w-full bg-zinc-700 p-2 rounded mt-1" rows="3"></textarea>
+              </label>
+              <label class="flex items-start gap-2 text-sm"><input id="holiday-delete-existing" type="checkbox" class="mt-1"> Eliminar las clases existentes en el periodo y cancelar sus reservas y listas de espera.</label>
+              <p class="text-sm text-zinc-400">Las cancelaciones no envían una notificación individual. Avisa a los alumnos antes de continuar.</p>
+              <button id="holiday-submit" type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-4 rounded">Preparar horario</button>
+              <p id="holiday-status" role="status" class="text-sm text-zinc-300"></p>
+            </form>
+          </details>
           <div class="calendar-container space-y-4">
             <div class="calendar-day-picker" role="group" aria-label="Seleccionar día de la semana">
               <button type="button" class="day-picker-btn" data-day-index="1" aria-pressed="false">Lun</button>
