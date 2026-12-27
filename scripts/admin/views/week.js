@@ -16,15 +16,13 @@ document.querySelector('[data-view="week"]').outerHTML = `
           <details class="mb-4 p-4 bg-zinc-800 rounded-lg">
             <summary class="cursor-pointer font-semibold text-emerald-400">Horario de días festivos</summary>
             <form id="holiday-form" class="space-y-4 mt-4">
-              <p class="text-sm text-zinc-300">Elige un periodo y agrega las clases que se repiten cada semana. Los días sin clases quedarán cerrados al horario habitual.</p>
+              <p class="text-sm text-zinc-300">Elige un periodo y escribe el aviso que aparecerá en el horario de esos días. No se generarán clases del horario habitual durante este periodo.</p>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label class="text-sm">Desde <input id="holiday-start" type="date" required class="w-full bg-zinc-700 p-2 rounded mt-1"></label>
                 <label class="text-sm">Hasta <input id="holiday-end" type="date" required class="w-full bg-zinc-700 p-2 rounded mt-1"></label>
               </div>
-              <div id="holiday-classes" class="space-y-3"></div>
-              <button id="holiday-add-class" type="button" class="bg-zinc-700 hover:bg-zinc-600 text-white font-semibold py-2 px-4 rounded">Agregar clase</button>
-              <label class="block text-sm">Mensaje para alumnos durante el periodo (opcional)
-                <textarea id="holiday-message" class="w-full bg-zinc-700 p-2 rounded mt-1" rows="3"></textarea>
+              <label class="block text-sm">Mensaje para el horario
+                <textarea id="holiday-message" required maxlength="2000" class="w-full bg-zinc-700 p-2 rounded mt-1" rows="3"></textarea>
               </label>
               <label class="flex items-start gap-2 text-sm"><input id="holiday-delete-existing" type="checkbox" class="mt-1"> Eliminar las clases existentes en el periodo y cancelar sus reservas y listas de espera.</label>
               <p class="text-sm text-zinc-400">Las cancelaciones no envían una notificación individual. Avisa a los alumnos antes de continuar.</p>

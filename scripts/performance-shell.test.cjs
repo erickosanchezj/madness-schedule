@@ -354,7 +354,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
   listeners.get('install')({ waitUntil: (p) => waitPromises.push(p) });
   await Promise.all(waitPromises);
   assert.equal(skippedWaiting, true);
-  const currentBucket = cacheStore.get('madness-shell-v11');
+  const currentBucket = cacheStore.get('madness-shell-v12');
   const expectedImageUrls = [
     '/images/backgrounds/madness-texture-mobile.webp?v=20261218-img',
     '/images/madness-cross-training-logo.webp?v=20261218-img',
@@ -381,7 +381,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
   await Promise.all(waitPromises);
   assert.equal(claimedClients, true);
   assert.equal(cacheStore.has('madness-shell-old'), false);
-  assert.equal(cacheStore.has('madness-shell-v11'), true);
+  assert.equal(cacheStore.has('madness-shell-v12'), true);
 
   // 3. Bypass non-GET and all third-party origins
   const bypassCases = [
@@ -419,7 +419,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
   releasePut();
   await swrDone;
   assert.equal(
-    cacheStore.get('madness-shell-v11').get(bundleCssPath).body,
+    cacheStore.get('madness-shell-v12').get(bundleCssPath).body,
     `network:https://madness.chinito.cc${bundleCssPath}`
   );
 
@@ -455,7 +455,7 @@ test('service-worker.js precaches shell and member images, serves versioned imag
   assert.equal((await heroMissRes).body, `network:https://madness.chinito.cc${heroUrl}`);
   assert.equal(imageFetchCount, 1);
   await Promise.all(heroMissWaits);
-  assert.ok(cacheStore.get('madness-shell-v11').has(heroUrl), 'Versioned image miss must be stored in cache');
+  assert.ok(cacheStore.get('madness-shell-v12').has(heroUrl), 'Versioned image miss must be stored in cache');
   fetchImpl = origFetchImpl;
 
   // 5. Cache-miss asset and online navigation keep cache.put in event.waitUntil and survive storage errors

@@ -114,14 +114,15 @@ function bootMemberAndLoadReservations(scriptBodies, loadLazyScript) {
 
   const db = {
     collection: (name) => {
+      let holidayQuery = false;
       const q = {
-        where: () => q, orderBy: () => q, limit: () => q,
+        where: (field) => { if (name === 'dailyMessages' && field === 'endDate') holidayQuery = true; return q; }, orderBy: () => q, limit: () => q,
         get: async () => makeSnap([]),
         doc: () => ({
           get: async () => ({ exists: true, data: () => ({ totalPass: false, subscriptionType: 'monthly', subscriptionStatus: 'paid' }) }),
           onSnapshot: (cb) => { callbacks.users = cb; return () => {}; },
         }),
-        onSnapshot: (cb) => { callbacks[name] = cb; return () => {}; },
+        onSnapshot: (cb) => { callbacks[holidayQuery ? 'holidayMessages' : name] = cb; return () => {}; },
       };
       return q;
     },
@@ -182,11 +183,22 @@ function bootMemberAndLoadReservations(scriptBodies, loadLazyScript) {
   callbacks.attendance(makeSnap([]));
   callbacks.users({ exists: true, data: () => ({ totalPass: false, subscriptionType: 'monthly', subscriptionStatus: 'paid', lateCancellations: 0, blacklisted: false }) });
   callbacks.dailyMessages(makeSnap([]));
+  const tomorrowYMD = vm.runInContext('dateHelper.tomorrow', vmCtx);
+  callbacks.holidayMessages(makeSnap([{ id: 'holiday', data: {
+    isActive: true, message: 'Nos vemos el 6 de enero, team!', startDate: tomorrowYMD, endDate: tomorrowYMD,
+  } }]));
 
   const flushRaf = () => { while (rafQueue.length) rafQueue.splice(0).forEach((cb) => cb()); };
   flushRaf();
   return {
     agendaHtml: getEl('main-content').innerHTML,
+    openTomorrow() {
+      vm.runInContext("this.savedClasses = state.classes; state.classes = []; state.scheduleFilter = 'tomorrow'; scheduleRender();", vmCtx);
+      flushRaf();
+      const html = getEl('main-content').innerHTML;
+      vm.runInContext('state.classes = this.savedClasses;', vmCtx);
+      return html;
+    },
     async openHistory() {
       vm.runInContext("state.currentScreen = 'history'; requestScreenChunk('history');", vmCtx);
       while (pendingLoads.length) await Promise.all(pendingLoads.splice(0));
@@ -225,21 +237,21 @@ test('PWA cached on main updates via fresh bundle URLs, renders Historial and cl
   const cacheNameMatch = swSource.match(/const SHELL_CACHE = "([^"]+)";/);
   assert.ok(cacheNameMatch, 'SHELL_CACHE must exist in service-worker.js');
   const currentCache = cacheNameMatch[1];
-  const mainSwSource = swSource.replace(currentCache, 'madness-shell-v10');
+  const mainSwSource = swSource.replace(currentCache, 'madness-shell-v11');
   const makeResp = (body) => ({ ok: true, type: 'basic', body, clone() { return this; } });
 
-  // Seed madness-shell-v10 with current main's stale bundled URLs (which lack coverHelper.safeImageUrl).
+  // Seed madness-shell-v11 with current main's stale bundled URLs (which lack coverHelper.safeImageUrl).
   const staleBundle = 'throw new Error("stale main bundle executed");';
   const cacheStore = new Map([[
-    'madness-shell-v10',
+    'madness-shell-v11',
     new Map([
       ['/', makeResp('<html>stale main index</html>')],
       ['/index.html', makeResp('<html>stale main index</html>')],
       ['/manifest.json', makeResp('{}')],
-      ['/styles/member-bundle.min.css?v=20261218-bot-auth', makeResp('/* stale main css */')],
-      ['/scripts/dist/member-core.min.js?v=20261218-bot-auth', makeResp(staleBundle)],
-      ['/scripts/dist/member-history.min.js?v=20261218-bot-auth', makeResp(staleBundle)],
-      ['/scripts/dist/member-class-details.min.js?v=20261218-bot-auth', makeResp(staleBundle)],
+      ['/styles/member-bundle.min.css?v=20261227-holiday', makeResp('/* stale main css */')],
+      ['/scripts/dist/member-core.min.js?v=20261227-holiday', makeResp(staleBundle)],
+      ['/scripts/dist/member-history.min.js?v=20261227-holiday', makeResp(staleBundle)],
+      ['/scripts/dist/member-class-details.min.js?v=20261227-holiday', makeResp(staleBundle)],
       ['/images/icon-192x192.png', makeResp('icon')],
     ]),
   ]]);
@@ -250,7 +262,7 @@ test('PWA cached on main updates via fresh bundle URLs, renders Historial and cl
     return makeResp(read(rel));
   };
 
-  // 1. Online update while main's SW (madness-shell-v10) is still controlling the page.
+  // 1. Online update while main's SW (madness-shell-v11) is still controlling the page.
   const oldSw = loadServiceWorker(mainSwSource, cacheStore, readFromDisk);
   const navRes = await oldSw.dispatchFetch('/', 'navigate');
   const shellUrls = extractLocalShellUrls(navRes.body);
@@ -278,6 +290,10 @@ test('PWA cached on main updates via fresh bundle URLs, renders Historial and cl
   });
   assert.match(session.agendaHtml, /CrossFit/);
   assert.match(session.agendaHtml, /Reservada/);
+  assert.doesNotMatch(session.agendaHtml, /Nos vemos el 6 de enero, team!/);
+  const tomorrowHtml = session.openTomorrow();
+  assert.match(tomorrowHtml, /Nos vemos el 6 de enero, team!/);
+  assert.ok(tomorrowHtml.indexOf('Nos vemos el 6 de enero, team!') < tomorrowHtml.indexOf('No hay más clases por mañana.'));
   const historyHtml = await session.openHistory();
   assert.match(historyHtml, /images\/thumbs\/yoga\.webp\?v=20261218-img/);
   assert.match(historyHtml, /images\/thumbs\/functional\.webp\?v=20261218-img/);
@@ -287,11 +303,11 @@ test('PWA cached on main updates via fresh bundle URLs, renders Historial and cl
   assert.match(detailsHtml, /Coach Leo/);
   assert.match(detailsHtml, /data-class-id="cls-1"/);
 
-  // 2. New PR service worker installs currentCache (12 URLs) and prunes madness-shell-v10.
+  // 2. New PR service worker installs currentCache (12 URLs) and prunes madness-shell-v11.
   const newSw = loadServiceWorker(swSource, cacheStore, readFromDisk);
   await newSw.runLifecycle('install');
   await newSw.runLifecycle('activate');
-  assert.equal(cacheStore.has('madness-shell-v10'), false, 'activate must prune madness-shell-v10');
+  assert.equal(cacheStore.has('madness-shell-v11'), false, 'activate must prune madness-shell-v11');
   assert.equal(cacheStore.has(currentCache), true, `install must populate ${currentCache}`);
   assert.equal(cacheStore.get(currentCache).size, 12, `${currentCache} must precache 5 core shell URLs + 7 member images`);
 

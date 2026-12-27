@@ -76,25 +76,38 @@ test('only admins can apply a holiday schedule', async () => {
   assert.equal(writes.length, 0);
 });
 
-test('member holiday messages appear only within their inclusive local dates', () => {
-  const source = fs.readFileSync(path.resolve(__dirname, '../scripts/member/listeners.js'), 'utf8').split('function detachListeners()')[0];
+test('schedule banner follows the selected day and appears before the empty state', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../scripts/member/screens/agenda.js'), 'utf8');
+  const state = { scheduleFilter: 'today', classes: [], errors: {}, loading: {}, holidayMessages: [
+    { isActive: true, message: 'Nos vemos pronto', startDate: '2030-01-02', endDate: '2030-01-03' }
+  ] };
+  const dateHelper = { today: '2030-01-01', tomorrow: '2030-01-02' };
+  const context = vm.createContext({ state, dateHelper, Date, MX_TZ: 'America/Mexico_City',
+    DOMPurify: { sanitize: text => text }, isDailyMessageExpired: () => false });
+  vm.runInContext(source, context);
+  const render = () => vm.runInContext('agendaScheduleHTML(() => "error")', context);
+  assert.doesNotMatch(render(), /Nos vemos pronto/);
+  state.scheduleFilter = 'tomorrow';
+  const tomorrow = render();
+  assert.ok(tomorrow.indexOf('Nos vemos pronto') < tomorrow.indexOf('No hay más clases por mañana.'));
+  dateHelper.tomorrow = '2030-01-03';
+  assert.match(render(), /Nos vemos pronto/);
+  dateHelper.tomorrow = '2030-01-04';
+  assert.doesNotMatch(render(), /Nos vemos pronto/);
+  state.holidayMessages[0].isActive = false;
+  dateHelper.tomorrow = '2030-01-02';
+  assert.doesNotMatch(render(), /Nos vemos pronto/);
+});
+
+test('holiday messages are not shown as general daily announcements', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../scripts/member/listeners.js'), 'utf8').split('function dayKeyForTimestamp')[0];
   const state = { dailyMessage: null };
-  const dateHelper = { today: '2030-01-01' };
-  const context = vm.createContext({ state, dateHelper, readDismissedMessages: () => [],
+  const context = vm.createContext({ state, readDismissedMessages: () => [],
     dismissKey: msg => msg.id, isDailyMessageExpired: () => false,
     stopDailyMessageRotation() {}, scheduleRenderFor() {}, startDailyMessageRotation() {} });
   vm.runInContext(source, context);
   context.fixture = [{ id: 'holiday', data: () => ({ isActive: true, message: 'Aviso', startDate: '2030-01-02', endDate: '2030-01-03' }) }];
   vm.runInContext('dailyMessageDocs = fixture; refreshVisibleDailyMessages()', context);
-  assert.equal(state.dailyMessage, null);
-  dateHelper.today = '2030-01-02';
-  vm.runInContext('refreshVisibleDailyMessages()', context);
-  assert.equal(state.dailyMessage.id, 'holiday');
-  dateHelper.today = '2030-01-03';
-  vm.runInContext('refreshVisibleDailyMessages()', context);
-  assert.equal(state.dailyMessage.id, 'holiday');
-  dateHelper.today = '2030-01-04';
-  vm.runInContext('refreshVisibleDailyMessages()', context);
   assert.equal(state.dailyMessage, null);
 });
 

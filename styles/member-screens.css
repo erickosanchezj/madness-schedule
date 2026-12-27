@@ -42,6 +42,7 @@ body[data-app='member'] .day-chip[aria-pressed='true'] small { color: var(--colo
 
 /* Compact schedule rows: time column + card. The whole row opens the class screen. */
 body[data-app='member'] .schedule-list { display: grid; gap: 10px; }
+body[data-app='member'] .holiday-banner { padding: 14px 16px; border: 1px solid rgb(219 62 177 / 55%); border-radius: 14px; background: rgb(40 20 35 / 94%); color: var(--color-ink); line-height: 1.5; overflow-wrap: anywhere; }
 body[data-app='member'] .schedule-row { display: grid; grid-template-columns: minmax(3.5rem, auto) minmax(0, 1fr); gap: 10px; width: 100%; text-align: left; color: var(--color-ink); }
 body[data-app='member'] .schedule-time { padding-top: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
 body[data-app='member'] .schedule-card {

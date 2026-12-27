@@ -92,6 +92,13 @@ function agendaScheduleHTML(dataError){
   const now = Date.now();
   const isToday = state.scheduleFilter === 'today';
   const targetYMD = isToday ? dateHelper.today : dateHelper.tomorrow;
+  const holiday = (state.holidayMessages || [])
+    .filter(msg => msg.isActive && msg.message && msg.startDate && msg.endDate &&
+      msg.startDate <= targetYMD && msg.endDate >= targetYMD && !isDailyMessageExpired(msg))
+    .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0))[0];
+  const holidayBanner = holiday
+    ? `<div class="holiday-banner" role="note">${DOMPurify.sanitize(holiday.message, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] }).replace(/\n/g, '<br>')}</div>`
+    : '';
   const classes = state.classes
     .filter(cls => dateHelper.getYYYYMMDD(classStart(cls)) === targetYMD)
     .filter(cls => !isToday || now <= classStart(cls).getTime() + classDuration(cls) * 60000) // hide today's finished classes
@@ -135,6 +142,6 @@ function agendaScheduleHTML(dataError){
         <div class="day-chips" role="group" aria-label="Filtrar horario">
           ${chip('today', 'Hoy', new Date())}${chip('tomorrow', 'Mañana', new Date(Date.now() + 86400000))}
         </div>
-        <div class="schedule-list">${rows}</div>
+        <div class="schedule-list">${holidayBanner}${rows}</div>
       </section>`;
 }

@@ -216,7 +216,7 @@ test('user snapshot listener skips scheduleRender on metadata-only updates and r
   let userSnapshotCb = null, renders = 0;
   const noopQuery = { where: () => noopQuery, orderBy: () => noopQuery, limit: () => noopQuery, onSnapshot: () => () => {} };
   const ctx = {
-    console, Date,
+    console, Date, dateHelper: { today: '2026-12-20' },
     state: {
       currentUser: { uid: 'u1' }, currentScreen: 'profile',
       isTotalPass: false, subscriptionType: 'monthly', subscriptionStatus: 'paid',

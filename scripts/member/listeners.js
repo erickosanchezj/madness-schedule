@@ -13,6 +13,7 @@ const MEMBER_WAITLISTS_LIMIT = 50;
 const MEMBER_ATTENDANCE_LIMIT = 100;
 const AGENDA_SCREENS = ['agenda', 'history', 'classDetails'];
 let unsubClasses=null, unsubMyBookings=null, unsubWaitlist=null, unsubUser=null, unsubDailyMessage=null, unsubAttendance=null, listenersAttached=false;
+let unsubHolidayMessages = null;
 let lastAgendaResumeRefreshAt = 0;
 let classesListenerStartedAt = 0;
 let liveBookingsCutoffDate = null;
@@ -21,18 +22,15 @@ let attendanceListenerLoaded = false;
 let historyBackfillGeneration = 0;
 let pendingAgendaResumeRefresh = false;
 let resumeRefreshHandlersAttached = false;
-let dailyMessageTimer = null, dailyMessageDocs = [], dailyMessageDate = '';
+let dailyMessageDocs = [];
 function refreshVisibleDailyMessages(){
-  const today = dateHelper.today;
-  dailyMessageDate = today;
   const dismissed = readDismissedMessages();
   const activeMessages = dailyMessageDocs.map(doc => {
     const data = doc.data() || {};
     const message = typeof data.message === 'string' ? data.message.trim() : '';
     return { id: doc.id, ...data, message };
-  }).filter(msg => msg.isActive && msg.message && !isDailyMessageExpired(msg) &&
-    !dismissed.includes(dismissKey(msg)) && (!msg.startDate || msg.startDate <= today) &&
-    (!msg.endDate || msg.endDate >= today));
+  }).filter(msg => !msg.startDate && !msg.endDate && msg.isActive && msg.message &&
+    !isDailyMessageExpired(msg) && !dismissed.includes(dismissKey(msg)));
   if (!activeMessages.length){
     stopDailyMessageRotation();
     state.dailyMessage = null;
@@ -98,12 +96,12 @@ function detachListeners(){
   if (unsubWaitlist){ try{unsubWaitlist();}catch{}; unsubWaitlist=null; }
   if (unsubUser){ try{unsubUser();}catch{}; unsubUser=null; }
   if (unsubDailyMessage){ try{unsubDailyMessage();}catch{}; unsubDailyMessage=null; }
-  if (dailyMessageTimer) clearInterval(dailyMessageTimer);
-  dailyMessageTimer = null;
+  if (unsubHolidayMessages){ try{unsubHolidayMessages();}catch{}; unsubHolidayMessages=null; }
   dailyMessageDocs = [];
   if (unsubAttendance){ try{unsubAttendance();}catch{}; unsubAttendance=null; }
   stopDailyMessageRotation();
   state.dailyMessage = null;
+  state.holidayMessages = [];
   state.classes = [];
   state.myBookings = [];
   state.waitlistEntries = [];
@@ -302,10 +300,16 @@ function attachAgendaListeners(){
       state.dailyMessage = null;
       scheduleRenderFor('dailyMessage');
     });
-  if (typeof setInterval === 'function') {
-    dailyMessageTimer = setInterval(() => {
-      if (dateHelper.today !== dailyMessageDate) refreshVisibleDailyMessages();
-    }, 60000);
-  }
+  // A separate date query keeps holiday notices visible even when newer daily messages exist.
+  unsubHolidayMessages = db.collection('dailyMessages')
+    .where('endDate', '>=', dateHelper.today)
+    .onSnapshot(snap => {
+      state.holidayMessages = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      scheduleRenderFor('dailyMessage');
+    }, err => {
+      console.error('Error aviso festivo:', err);
+      state.holidayMessages = [];
+      scheduleRenderFor('dailyMessage');
+    });
   listenersAttached=true;
 }

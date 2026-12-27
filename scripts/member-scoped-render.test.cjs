@@ -20,10 +20,11 @@ function createHarness() {
   });
   const db = {
     collection: name => {
+      let holidayQuery = false;
       const query = {
-        where: () => query, orderBy: () => query, limit: () => query,
+        where: field => { if (name === 'dailyMessages' && field === 'endDate') holidayQuery = true; return query; }, orderBy: () => query, limit: () => query,
         doc: () => ({ onSnapshot: cb => { callbacks.users = cb; return () => {}; } }),
-        onSnapshot: cb => { callbacks[name] = cb; return () => {}; },
+        onSnapshot: cb => { callbacks[holidayQuery ? 'holidayMessages' : name] = cb; return () => {}; },
       };
       return query;
     },

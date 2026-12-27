@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const BUNDLE_VERSION = '20261227-holiday';
+const BUNDLE_VERSION = '20261227-banner';
 
 // Exact cascade order from index.html.
 const CSS_FILES = [

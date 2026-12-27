@@ -35,6 +35,7 @@ let state = {
   isBlacklisted: false, // users/{uid}.blacklisted (set after 3 strikes; only an admin clears it)
   cancellationStrikes: 0,
   dailyMessage: null,
+  holidayMessages: [],
   errors: { classes: false, bookings: false },
   loading: {
     classes: true,

@@ -139,14 +139,14 @@ function assertZeroChurn(h, { renders } = {}) {
   assert.equal(h.stats.resubscribes, 0);
   assert.equal(h.stats.deliveredDocs, 0);
   assert.equal(h.stats.skeletonRenders, 0);
-  assert.equal(h.activeListeners().length, 6);
+  assert.equal(h.activeListeners().length, 7);
   if (renders !== undefined) assert.equal(h.stats.renders, renders);
 }
 
 test('focus and pageshow events respect the 60s cooldown and do not force teardown', async () => {
   const h = createHarness();
   await h.signIn();
-  assert.equal(h.activeListeners().length, 6);
+  assert.equal(h.activeListeners().length, 7);
   h.resetStats();
 
   h.advanceMs(15000);
@@ -157,7 +157,7 @@ test('focus and pageshow events respect the 60s cooldown and do not force teardo
   assertZeroChurn(h, { renders: 0 });
 });
 
-test('10 repeated resumes keep all 6 listeners attached with 0 teardowns, 0 re-reads, and 0 skeletons', async () => {
+test('10 repeated resumes keep all 7 listeners attached with 0 teardowns, 0 re-reads, and 0 skeletons', async () => {
   const h = createHarness();
   await h.signIn();
   h.resetStats();
@@ -200,7 +200,7 @@ test('stale classes window (>6h and local day rollover) replaces only unsubClass
   h.flushFrames();
 
   assert.deepEqual([h.stats.teardowns, h.stats.teardownsByCol.classes, h.stats.resubscribes, h.stats.resubscribesByCol.classes, h.stats.skeletonRenders], [1, 1, 1, 1, 0]);
-  assert.equal(h.activeListeners().length, 6);
+  assert.equal(h.activeListeners().length, 7);
   const rolledClasses = h.activeListeners().find(s => s.collection === 'classes');
   assert.equal(rolledClasses.filters[0].v.getTime(), startMs + 45 * 60 * 1000 - 5 * 60 * 1000);
 
@@ -210,7 +210,7 @@ test('stale classes window (>6h and local day rollover) replaces only unsubClass
   h.emitFocus();
   h.flushFrames();
   assert.deepEqual([h.stats.teardowns, h.stats.teardownsByCol.classes, h.stats.resubscribes, h.stats.resubscribesByCol.classes, h.stats.skeletonRenders], [1, 1, 1, 1, 0]);
-  assert.equal(h.activeListeners().length, 6);
+  assert.equal(h.activeListeners().length, 7);
 });
 
 test('listener error recovery, explicit retry-agenda, and sign-out keep full teardown behavior', async () => {
@@ -218,31 +218,31 @@ test('listener error recovery, explicit retry-agenda, and sign-out keep full tea
   await h.signIn();
   h.resetStats();
 
-  // Classes error -> next resume tears down and re-attaches all 6 listeners.
+  // Classes error -> next resume tears down and re-attaches all 7 listeners.
   h.activeListeners().find(s => s.collection === 'classes').onError(new Error('network lost'));
   assert.equal(h.context.__getState().errors.classes, true);
   h.emitVisibilityVisible();
   h.flushFrames();
-  assert.deepEqual([h.stats.teardowns, h.stats.resubscribes, h.context.__getState().errors.classes], [6, 6, false]);
+  assert.deepEqual([h.stats.teardowns, h.stats.resubscribes, h.context.__getState().errors.classes], [7, 7, false]);
 
-  // Bookings error -> next resume also tears down and re-attaches all 6 listeners.
+  // Bookings error -> next resume also tears down and re-attaches all 7 listeners.
   h.resetStats();
   h.activeListeners().find(s => s.collection === 'bookings').onError(new Error('bookings lost'));
   assert.equal(h.context.__getState().errors.bookings, true);
   h.emitFocus();
   h.flushFrames();
-  assert.deepEqual([h.stats.teardowns, h.stats.resubscribes, h.context.__getState().errors.bookings], [6, 6, false]);
+  assert.deepEqual([h.stats.teardowns, h.stats.resubscribes, h.context.__getState().errors.bookings], [7, 7, false]);
 
-  // Explicit retry-agenda click -> tears down and re-attaches all 6 listeners even within cooldown.
+  // Explicit retry-agenda click -> tears down and re-attaches all 7 listeners even within cooldown.
   h.resetStats();
   h.context.__handleInteraction({ target: { closest: () => ({ dataset: { action: 'retry-agenda' } }) } });
   h.flushFrames();
-  assert.deepEqual([h.stats.teardowns, h.stats.resubscribes], [6, 6]);
+  assert.deepEqual([h.stats.teardowns, h.stats.resubscribes], [7, 7]);
 
-  // Sign-out -> detaches all 6 listeners.
+  // Sign-out -> detaches all 7 listeners.
   h.resetStats();
   await h.signOut();
-  assert.deepEqual([h.stats.teardowns, h.stats.resubscribes, h.activeListeners().length, h.context.__isAttached()], [6, 0, 0, false]);
+  assert.deepEqual([h.stats.teardowns, h.stats.resubscribes, h.activeListeners().length, h.context.__isAttached()], [7, 0, 0, false]);
 });
 
 test('resume and rotation ticks prune expired announcements without recreating Firestore listeners', async () => {
